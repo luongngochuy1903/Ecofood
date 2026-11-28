@@ -3,6 +3,7 @@ package com.ecofood.app.tenant.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -79,6 +80,8 @@ class TenantServiceImplTest {
   @Mock private ACLService aclService;
   @Mock private RealmResource realmResource;
   @Mock private com.ecofood.app.auth.service.KeycloakTokenVerifier keycloakTokenVerifier;
+  // Unstubbed by default: no Regional Enterprises → the original self + direct sub-tenant scope.
+  @Mock private TenantDirectoryScope directoryScope;
 
   private TenantServiceImpl tenantService;
 
@@ -87,7 +90,7 @@ class TenantServiceImplTest {
     tenantService =
         new TenantServiceImpl(
             tenantKeycloakService, tenantRepository, userClient, sequenceGeneratorService, userRoleAssignmentClient,
-            enterpriseClient, aclService, keycloakTokenVerifier);
+            enterpriseClient, aclService, keycloakTokenVerifier, directoryScope);
     // @Value fields — never populated outside a Spring context, so set
     // directly for this plain Mockito-based unit test.
     ReflectionTestUtils.setField(tenantService, "loginTheme", "app");
@@ -687,6 +690,93 @@ class TenantServiceImplTest {
     // SYSTEM-level callers never need their own tenantId resolved — asserts
     // listTenantDirectory doesn't call AuthenticationContext.getTenantId()
     // when unrestricted, which would throw since no token was set up here.
+  }
+
+  @Test
+  void listTenantDirectoryIncludesAnEnterprisesRegionalEnterprisesAndTheirSubTenants() {
+    ObjectId callerTenantId = new ObjectId();
+    ObjectId regionalTenantId = new ObjectId();
+    authenticateWithTenantId(callerTenantId.toHexString());
+    when(aclService.getMaxLevel()).thenReturn(RoleLevel.ENTERPRISE);
+    when(directoryScope.regionalTenantIds(callerTenantId)).thenReturn(java.util.Set.of(regionalTenantId));
+    when(tenantRepository.findDirectoryInScope(any(), isNull(), any()))
+        .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
+
+    tenantService.listTenantDirectoryEntries(0, 20, null, null, true);
+
+    @SuppressWarnings("unchecked")
+    ArgumentCaptor<java.util.Collection<ObjectId>> roots = ArgumentCaptor.forClass(java.util.Collection.class);
+    verify(tenantRepository).findDirectoryInScope(roots.capture(), isNull(), any());
+    assertThat(roots.getValue()).containsExactly(callerTenantId, regionalTenantId);
+    verify(tenantRepository, never()).findDirectory(any(), anyBoolean(), any(), any());
+  }
+
+  @Test
+  void listTenantDirectoryNeverAsksForRegionalScopeForSystemCallers() {
+    when(aclService.getMaxLevel()).thenReturn(RoleLevel.SYSTEM);
+    when(tenantRepository.findDirectory(isNull(), eq(true), isNull(), any()))
+        .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
+
+    tenantService.listTenantDirectoryEntries(0, 20, null, null, true);
+
+    verify(directoryScope, never()).regionalTenantIds(any());
+  }
+
+  @Test
+  void directoryEntriesCarryEachRowsParent() {
+    ObjectId enterpriseId = new ObjectId(), regionalId = new ObjectId();
+    TenantEntity enterprise = TenantEntity.builder().tenantName("Acme").build();
+    enterprise.setId(enterpriseId);
+    TenantEntity regional = TenantEntity.builder().tenantName("Acme North").build();
+    regional.setId(regionalId);
+    when(aclService.getMaxLevel()).thenReturn(RoleLevel.SYSTEM);
+    when(tenantRepository.findDirectory(isNull(), eq(true), isNull(), any()))
+        .thenReturn(new PageImpl<>(List.of(enterprise, regional), PageRequest.of(0, 20), 2));
+    when(directoryScope.parents(List.of(enterpriseId.toHexString(), regionalId.toHexString())))
+        .thenReturn(java.util.Map.of(regionalId.toHexString(),
+            new TenantDirectoryScope.Parent(enterpriseId.toHexString(), "Acme", "REGIONAL_ENTERPRISE")));
+
+    var result = tenantService.listTenantDirectoryEntries(0, 20, null, null, false);
+
+    assertThat(result.getTotalElements()).isEqualTo(2);
+    assertThat(result.getContent().get(0).getParentTenantId()).isNull();
+    var row = result.getContent().get(1);
+    assertThat(row.getTenantName()).isEqualTo("Acme North");
+    assertThat(row.getParentTenantId()).isEqualTo(enterpriseId.toHexString());
+    assertThat(row.getParentTenantName()).isEqualTo("Acme");
+    assertThat(row.getParentRelation()).isEqualTo(com.ecofood.core.dto.TenantDirectoryEntryResponse.RELATION_REGIONAL_ENTERPRISE);
+  }
+
+  @Test
+  void theCoreContractDirectoryKeepsTheOriginalScopeForOtherConsumers() {
+    // Proposition partners and user role assignment read the same endpoint
+    // without includeRegional; their backend validation uses the MT-only scope.
+    String callerTenantId = new ObjectId().toHexString();
+    authenticateWithTenantId(callerTenantId);
+    when(aclService.getMaxLevel()).thenReturn(RoleLevel.ENTERPRISE);
+    when(tenantRepository.findDirectory(eq(new ObjectId(callerTenantId)), eq(false), isNull(), any()))
+        .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
+
+    tenantService.listTenantDirectory(0, 20, null, null);
+
+    verify(directoryScope, never()).regionalTenantIds(any());
+    verify(tenantRepository, never()).findDirectoryInScope(any(), any(), any());
+  }
+
+  @Test
+  void updateTenantEnterpriseCanUpdateATenantInItsRegionalBranch() {
+    ObjectId callerId = new ObjectId();
+    ObjectId regionalSubTenantId = new ObjectId();
+    TenantEntity regionalSubTenant = TenantEntity.builder().tenantName("Old Name").build();
+    regionalSubTenant.setId(regionalSubTenantId);
+    authenticateWithTenantId(callerId.toHexString());
+    when(tenantRepository.findById(regionalSubTenantId)).thenReturn(Optional.of(regionalSubTenant));
+    when(aclService.getMaxLevel()).thenReturn(RoleLevel.ENTERPRISE);
+    when(directoryScope.isInRegionalBranch(regionalSubTenant, callerId)).thenReturn(true);
+
+    TenantResponse response = tenantService.updateTenant(regionalSubTenantId.toHexString(), updateRequest("New Name"));
+
+    assertThat(response.getTenantName()).isEqualTo("New Name");
   }
 
   @Test

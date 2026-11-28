@@ -51,7 +51,9 @@ public class ProductProcessWriteServiceImpl implements ProductProcessWriteServic
         .ingredients(r.ingredients() == null ? List.of() : List.copyOf(r.ingredients()))
         .recipe(r.recipe())
         .costing(r.costing())
-        .pricing(r.pricing());
+        .pricing(r.pricing())
+        // Only Plans write through here: their ingredient cost is entered manually.
+        .manualIngredientCost(true);
     ProductProcessEntity p;
     if (existing.isPresent()) {
       var old = existing.get();

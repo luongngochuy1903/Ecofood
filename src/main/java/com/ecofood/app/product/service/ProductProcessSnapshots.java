@@ -19,7 +19,7 @@ public class ProductProcessSnapshots {
     // Plan's own cloned process does): only compute/persist an actual
     // attribute when the caller supplied real costing/pricing data.
     boolean hasCosting=p.getCosting()!=null || p.getPricing()!=null;
-    ProductCostingAttribute costing=hasCosting?calculator.calculate(p.getCosting(),p.getPricing()):null;
+    ProductCostingAttribute costing=hasCosting?calculator.calculate(p.getCosting(),p.getPricing(),p.isManualIngredientCost()):null;
     ProductOverviewAttribute overview=new ProductOverviewAttribute();
     String[] metadata={"id","productProcessId","processRevision","createdAt","updatedAt","createdBy","updatedBy","deleted"};
     BeanUtils.copyProperties(definition,overview,metadata);

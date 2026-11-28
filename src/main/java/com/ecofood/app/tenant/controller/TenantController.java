@@ -5,6 +5,7 @@ import com.ecofood.core.enums.AuditAction;
 
 import com.ecofood.core.dto.DomainAvailabilityResponse;
 import com.ecofood.core.dto.PageResponse;
+import com.ecofood.core.dto.TenantDirectoryEntryResponse;
 import com.ecofood.core.dto.TenantLoginInfoResponse;
 import com.ecofood.core.dto.TenantOnboardRequest;
 import com.ecofood.core.dto.TenantOnboardResponse;
@@ -92,12 +93,16 @@ public class TenantController {
    * anyRequest().authenticated().
    */
   @GetMapping("/directory")
-  public ResponseEntity<PageResponse<TenantResponse>> getTenantDirectory(
+  public ResponseEntity<PageResponse<TenantDirectoryEntryResponse>> getTenantDirectory(
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size,
       @RequestParam(defaultValue = "updatedAt,desc") String sort,
-      @RequestParam(required = false) String search) {
-    return ResponseEntity.ok(tenantService.listTenantDirectory(page, size, sort, search));
+      @RequestParam(required = false) String search,
+      // Opt-in (Tenant tab only): an Enterprise also sees its Regional
+      // Enterprises and their sub-tenants. Omitted → the original scope.
+      @RequestParam(defaultValue = "false") boolean includeRegional) {
+    // Same rows/scope as TenantService.listTenantDirectory, plus each row's parent.
+    return ResponseEntity.ok(tenantService.listTenantDirectoryEntries(page, size, sort, search, includeRegional));
   }
 
   /**

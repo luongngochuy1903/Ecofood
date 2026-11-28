@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.ecofood.core.dto.PageResponse;
+import com.ecofood.core.dto.TenantDirectoryEntryResponse;
 import com.ecofood.core.dto.TenantLoginInfoResponse;
 import com.ecofood.core.dto.TenantOnboardResponse;
 import com.ecofood.core.dto.TenantResponse;
@@ -36,12 +37,45 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 class TenantControllerTest {
 
   @Mock private TenantService tenantService;
-
   private MockMvc mockMvc;
 
   @BeforeEach
   void setUp() {
     mockMvc = MockMvcBuilders.standaloneSetup(new TenantController(tenantService)).build();
+  }
+
+  private static PageResponse<TenantDirectoryEntryResponse> entries(int page, int size, TenantDirectoryEntryResponse... rows) {
+    return PageResponse.<TenantDirectoryEntryResponse>builder()
+        .content(List.of(rows)).page(page).size(size).totalElements(rows.length).totalPages(rows.length == 0 ? 0 : 1).build();
+  }
+
+  @Test
+  void getTenantDirectoryForwardsIncludeRegionalOnlyWhenAsked() throws Exception {
+    when(tenantService.listTenantDirectoryEntries(0, 20, "updatedAt,desc", null, true)).thenReturn(entries(0, 20));
+
+    mockMvc
+        .perform(get("/api/v1/tenants/directory").param("includeRegional", "true"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.totalElements", is(0)));
+  }
+
+  @Test
+  void getTenantDirectoryReturnsEachRowsParentForTheBelongsToColumn() throws Exception {
+    when(tenantService.listTenantDirectoryEntries(0, 20, "updatedAt,desc", null, false))
+        .thenReturn(entries(0, 20,
+            TenantDirectoryEntryResponse.builder().id("r1").tenantName("Acme North")
+                .parentTenantId("e1").parentTenantName("Acme")
+                .parentRelation(TenantDirectoryEntryResponse.RELATION_REGIONAL_ENTERPRISE).build(),
+            TenantDirectoryEntryResponse.builder().id("e1").tenantName("Acme").build()));
+
+    mockMvc
+        .perform(get("/api/v1/tenants/directory"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.content[0].tenantName", is("Acme North")))
+        .andExpect(jsonPath("$.content[0].parentTenantId", is("e1")))
+        .andExpect(jsonPath("$.content[0].parentTenantName", is("Acme")))
+        .andExpect(jsonPath("$.content[0].parentRelation", is("REGIONAL_ENTERPRISE")))
+        .andExpect(jsonPath("$.content[1].parentTenantName").doesNotExist());
   }
 
   @Test
@@ -128,15 +162,8 @@ class TenantControllerTest {
 
   @Test
   void getTenantDirectoryUsesDefaultsAndReturnsTheServiceResponse() throws Exception {
-    when(tenantService.listTenantDirectory(0, 20, "updatedAt,desc", null))
-        .thenReturn(
-            PageResponse.<TenantResponse>builder()
-                .content(List.of(TenantResponse.builder().tenantName("Acme Foods").build()))
-                .page(0)
-                .size(20)
-                .totalElements(1)
-                .totalPages(1)
-                .build());
+    when(tenantService.listTenantDirectoryEntries(0, 20, "updatedAt,desc", null, false))
+        .thenReturn(entries(0, 20, TenantDirectoryEntryResponse.builder().tenantName("Acme Foods").build()));
 
     mockMvc
         .perform(get("/api/v1/tenants/directory"))
@@ -147,9 +174,7 @@ class TenantControllerTest {
 
   @Test
   void getTenantDirectoryForwardsPageSizeSortAndSearchParams() throws Exception {
-    when(tenantService.listTenantDirectory(2, 10, "tenantName,asc", "acme"))
-        .thenReturn(PageResponse.<TenantResponse>builder().content(List.of()).page(2).size(10)
-            .totalElements(0).totalPages(0).build());
+    when(tenantService.listTenantDirectoryEntries(2, 10, "tenantName,asc", "acme", false)).thenReturn(entries(2, 10));
 
     mockMvc
         .perform(

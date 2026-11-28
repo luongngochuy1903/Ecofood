@@ -9,14 +9,19 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 @Component
 public class ProductCostCalculator {
+  /** Product path: ingredient cost is not configurable and is always stored as 0. */
   public ProductCostingAttribute calculate(ProductCostingRequest request,ProductPricingRequest pricing) {
+    return calculate(request,pricing,false);
+  }
+  /** Plan path passes manualIngredient=true: the entered ingredient cost (null = 0) is stored and included in the total. */
+  public ProductCostingAttribute calculate(ProductCostingRequest request,ProductPricingRequest pricing,boolean manualIngredient) {
     String currency = ProductCurrency.normalize(pricing != null ? pricing.currency() : request == null ? null : request.currency());
     if (request != null && request.currency() != null
         && !ProductCurrency.normalize(request.currency()).equals(currency))
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Costing and pricing must use the same currency");
-    // Ingredient cost is no longer configurable. Retain the response field for compatibility.
-    if (request != null) amount(request.ingredientCost());
-    BigDecimal ingredient=BigDecimal.ZERO;
+    // Ingredient cost is configurable only for a Plan's own process; a Product keeps 0.
+    BigDecimal enteredIngredient=amount(request==null?null:request.ingredientCost());
+    BigDecimal ingredient=manualIngredient?enteredIngredient:BigDecimal.ZERO;
     BigDecimal packaging=amount(request==null?null:request.packagingCost());
     BigDecimal labor=amount(request==null?null:request.laborCost());
     BigDecimal operation=amount(request==null?null:request.operationCost());

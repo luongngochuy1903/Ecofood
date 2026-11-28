@@ -31,4 +31,19 @@ public interface TenantRepositoryCustom {
    * TenantEntity.
    */
   List<ObjectId> findScopedTenantIds(ObjectId scopeTenantId);
+
+  /**
+   * Tenant-directory-only scope with several roots (an Enterprise plus its
+   * Regional Enterprise tenants, see TenantDirectoryScope): every root
+   * itself plus every tenant with a MASTER_TENANT-coded relation pointing at
+   * any root. Same search/paging rules as findDirectory. Never used for the
+   * cross-module getScopedTenantIds scope.
+   */
+  Page<TenantEntity> findDirectoryInScope(java.util.Collection<ObjectId> rootTenantIds, String search, Pageable pageable);
+
+  /** Non-deleted REGIONAL_ENTERPRISE tenants whose companion Enterprise is one of enterpriseIds. */
+  List<TenantEntity> findRegionalEnterpriseTenants(java.util.Collection<ObjectId> enterpriseIds);
+
+  /** Non-deleted ENTERPRISE tenants that have a companion Enterprise record. */
+  List<TenantEntity> findEnterpriseTenants();
 }
