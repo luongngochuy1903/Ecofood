@@ -49,6 +49,7 @@ class PropositionApiTest {
     private MappingMongoConverter converter;
     private CoreProductQueryClient products;
     private PropositionServiceImpl service;
+    private FakeProductProcessClient processes;
     private String ownerToken, childToken;
     private boolean conflict;
 
@@ -222,7 +223,7 @@ class PropositionApiTest {
         var currencies = new PropositionCurrencies(currencyRepo);
         var validation =
                 new PropositionValidation(Validation.buildDefaultValidatorFactory().getValidator());
-        var processes = new FakeProductProcessClient();
+        processes = new FakeProductProcessClient();
         var userQueryClient = mock(com.ecofood.core.client.CoreUserQueryClient.class);
         var mapper = new PropositionMapper(access, parties, currencies, processes, userQueryClient);
         var sequences = mock(com.ecofood.core.service.SequenceGeneratorService.class);
@@ -339,11 +340,19 @@ class PropositionApiTest {
         return data.keySet().iterator().next().toHexString();
     }
 
+    /** Every Plan create/edit must carry all five cost components (0 is a real zero). */
+    private static final String COSTS =
+            "{\"ingredientCost\":0,\"packagingCost\":0,\"laborCost\":0,\"operationCost\":0,\"marketingFee\":0}";
+
     private String plan(long revision, String region, String tenant, String pricing) {
+        return plan(revision, region, tenant, pricing, COSTS);
+    }
+
+    private String plan(long revision, String region, String tenant, String pricing, String costing) {
         return """
-      {"expectedRevision":%s,"productVersion":1,"name":"Plan","category":"Food","regionIds":["%s"],"tenantIds":["%s"],"pricing":%s}
+      {"expectedRevision":%s,"productVersion":1,"name":"Plan","category":"Food","regionIds":["%s"],"tenantIds":["%s"],"pricing":%s,"costing":%s}
       """
-                .formatted(revision, region, tenant, pricing);
+                .formatted(revision, region, tenant, pricing, costing);
     }
 
     /**
@@ -359,6 +368,17 @@ class PropositionApiTest {
 
         FakeProductProcessClient() {
             super(null);
+        }
+
+        /** Simulates a Plan saved before ingredient cost became a manual input. */
+        void legacyWithoutIngredientCost(String familyId) {
+            var r = store.get(familyId);
+            var c = r.costing();
+            store.put(familyId, new ProductFamilySaveRequest(r.name(), r.description(), r.category(),
+                    r.imageUrl(), r.ingredients(), r.recipe(),
+                    c == null ? null : new ProductCostingRequest(null, c.packagingCost(), c.laborCost(),
+                            c.operationCost(), c.marketingFee(), c.targetMargin(), c.tax(), c.currency()),
+                    r.pricing()));
         }
 
         @Override
@@ -518,21 +538,75 @@ class PropositionApiTest {
     }
 
     @Test
+    void planCreateRequiresAllFiveCostsButAcceptsRealZeros() throws Exception {
+        String path = "/api/v1/propositions/" + create() + "/plans";
+        mvc.perform(post(path).header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(plan(0, "TH", child, "null",
+                                "{\"packagingCost\":0,\"laborCost\":0,\"operationCost\":0,\"marketingFee\":0}")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Plan costs are required (0 is allowed): ingredientCost"));
+        mvc.perform(post(path).header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(plan(0, "TH", child, "null", "null")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(
+                        "Plan costs are required (0 is allowed): ingredientCost, packagingCost, laborCost, operationCost, marketingFee"));
+        assertThat(rows().get(0).getPlans()).isEmpty();
+        mvc.perform(post(path).header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(plan(0, "TH", child, "null",
+                                "{\"ingredientCost\":12.5,\"packagingCost\":0,\"laborCost\":1,\"operationCost\":0,\"marketingFee\":0}")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.plans[0].costing.ingredientCost").value("12.5"));
+    }
+
+    @Test
+    void planEditAcceptsMissingIngredientCostOnlyForLegacyPlans() throws Exception {
+        String path = "/api/v1/propositions/" + create() + "/plans";
+        mvc.perform(post(path).header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(plan(0, "TH", child, "null")))
+                .andExpect(status().isCreated());
+        String planId = rows().get(0).getPlans().get(0).getIdAsString();
+        String withoutIngredient = "{\"packagingCost\":1,\"laborCost\":1,\"operationCost\":1,\"marketingFee\":1}";
+        // Non-legacy (ingredient cost stored): omitting it on edit is rejected.
+        mvc.perform(put(path + "/" + planId).header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(plan(1, "TH", child, "null", withoutIngredient)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Plan costs are required (0 is allowed): ingredientCost"));
+        // Legacy: stored content has no ingredient cost — the same edit is accepted.
+        processes.legacyWithoutIngredientCost(planId);
+        mvc.perform(put(path + "/" + planId).header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(plan(1, "TH", child, "null", withoutIngredient)))
+                .andExpect(status().isOk());
+        // The other four costs stay required even for a legacy Plan.
+        processes.legacyWithoutIngredientCost(planId);
+        mvc.perform(put(path + "/" + planId).header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(plan(2, "TH", child, "null", "{\"laborCost\":1,\"operationCost\":1,\"marketingFee\":1}")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Plan costs are required (0 is allowed): packagingCost"));
+    }
+
+    @Test
     void planDirectoryListsVisiblePlansAndSupportsSearch() throws Exception {
         String path = "/api/v1/propositions/" + create();
         mvc.perform(post(path + "/plans")
                         .header("Authorization", "Bearer " + ownerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-          {"expectedRevision":0,"productVersion":1,"name":"Alpha Plan","category":"Food","regionIds":["TH"],"tenantIds":["%s"]}
-          """.formatted(child)))
+          {"expectedRevision":0,"productVersion":1,"name":"Alpha Plan","category":"Food","regionIds":["TH"],"tenantIds":["%s"],"costing":%s}
+          """.formatted(child, COSTS)))
                 .andExpect(status().isCreated());
         mvc.perform(post(path + "/plans")
                         .header("Authorization", "Bearer " + ownerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-          {"expectedRevision":1,"productVersion":1,"name":"Beta Plan","category":"Food","regionIds":["VN"],"tenantIds":["%s"]}
-          """.formatted(partner)))
+          {"expectedRevision":1,"productVersion":1,"name":"Beta Plan","category":"Food","regionIds":["VN"],"tenantIds":["%s"],"costing":%s}
+          """.formatted(partner, COSTS)))
                 .andExpect(status().isCreated());
         mvc.perform(get(path + "/plans/directory").header("Authorization", "Bearer " + ownerToken))
                 .andExpect(status().isOk())

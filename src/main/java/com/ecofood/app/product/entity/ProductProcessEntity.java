@@ -29,6 +29,8 @@ public class ProductProcessEntity extends BaseEntity {
   private Instant approvedAt;
   @Version private Long revision;
   @Transient private boolean legacy;
+  /** Set only by the Plan write path (ProductProcessWriteServiceImpl): honor the manually entered ingredient cost. */
+  @Transient private boolean manualIngredientCost;
   @Transient private String name;
   @Transient private String code;
   @Transient private String category;

@@ -159,6 +159,37 @@ public class PropositionValidation {
             bad("A selling price is required before approval");
     }
 
+    /**
+     * A Plan's five cost components must all be supplied on create and edit
+     * (0 is a real zero, not "missing"). The one exception is a legacy Plan
+     * whose stored ingredient cost is absent: an edit that still omits it is
+     * accepted and the calculator stores it as 0. Must run before the Plan's
+     * content is written (saveFamily).
+     *
+     * @param legacyIngredientAllowed true only when updating a Plan whose
+     *     stored costing has no ingredient cost
+     */
+    public void planCosting(ProductCostingRequest costing, boolean legacyIngredientAllowed) {
+        var missing = new ArrayList<String>();
+        if (costing == null || costing.ingredientCost() == null && !legacyIngredientAllowed)
+            missing.add("ingredientCost");
+        if (costing == null || costing.packagingCost() == null) missing.add("packagingCost");
+        if (costing == null || costing.laborCost() == null) missing.add("laborCost");
+        if (costing == null || costing.operationCost() == null) missing.add("operationCost");
+        if (costing == null || costing.marketingFee() == null) missing.add("marketingFee");
+        if (!missing.isEmpty())
+            bad("Plan costs are required (0 is allowed): " + String.join(", ", missing));
+    }
+
+    /** True when the stored Plan content has no ingredient cost (no costing row, or a null value). */
+    public static boolean legacyIngredient(ProductProcessResponse stored) {
+        if (stored == null
+                || stored.costing() == null
+                || stored.costing().processElementAttribute() == null
+                || stored.costing().processElementAttribute().isEmpty()) return true;
+        return stored.costing().processElementAttribute().get(0).ingredientCost() == null;
+    }
+
     public static void bad(String text) {
         throw PropositionAccess.error(HttpStatus.BAD_REQUEST, text);
     }

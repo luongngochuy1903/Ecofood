@@ -24,6 +24,24 @@ class ProductCostCalculatorTest {
     assertThat(result.getIngredientCost()).isEqualByComparingTo("0");
     assertThat(result.getSellingPrice()).isEqualByComparingTo("120000");
   }
+  @Test void planPathIncludesManualIngredientCostInTotal() {
+    var request=new ProductCostingRequest(new BigDecimal("50000"),new BigDecimal("5000"),
+        new BigDecimal("10000"),new BigDecimal("3000"),new BigDecimal("2000"),new BigDecimal("30"),new BigDecimal("10"));
+    var result=calculator.calculate(request,new ProductPricingRequest(new BigDecimal("120000"),null,"VND"),true);
+    assertThat(result.getIngredientCost()).isEqualByComparingTo("50000");
+    assertThat(result.getTotalCost()).isEqualByComparingTo("70000");
+    assertThat(result.getBasePrice()).isEqualByComparingTo("110000");
+    // The Product path (2-arg overload) is unchanged: ingredient cost stays 0.
+    assertThat(calculator.calculate(request,null).getIngredientCost()).isEqualByComparingTo("0");
+    assertThat(calculator.calculate(request,null).getTotalCost()).isEqualByComparingTo("20000");
+  }
+  @Test void planPathTreatsMissingIngredientCostAsZeroAndRejectsNegative() {
+    var legacy=new ProductCostingRequest(null,BigDecimal.ONE,BigDecimal.ONE,BigDecimal.ONE,BigDecimal.ONE,null,null);
+    assertThat(calculator.calculate(legacy,null,true).getIngredientCost()).isEqualByComparingTo("0");
+    assertThat(calculator.calculate(legacy,null,true).getTotalCost()).isEqualByComparingTo("4");
+    assertThatThrownBy(()->calculator.calculate(new ProductCostingRequest(new BigDecimal("-1"),null,null,null,null,null,null),null,true))
+        .hasMessageContaining("negative");
+  }
   @Test void doesNotTreatOldCostPriceAsConfigurableIngredientCost() {
     var result=calculator.calculate(null,new ProductPricingRequest(BigDecimal.TEN,BigDecimal.ONE,"VND"));
     assertThat(result.getIngredientCost()).isEqualByComparingTo("0");

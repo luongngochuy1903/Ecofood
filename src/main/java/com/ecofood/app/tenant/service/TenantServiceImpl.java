@@ -18,6 +18,7 @@ import com.ecofood.core.dto.TenantLoginInfoResponse;
 import com.ecofood.core.dto.TenantOnboardRequest;
 import com.ecofood.core.dto.TenantOnboardResponse;
 import com.ecofood.core.dto.TenantPartyRelationshipRequest;
+import com.ecofood.core.dto.TenantDirectoryEntryResponse;
 import com.ecofood.core.dto.TenantResponse;
 import com.ecofood.core.dto.TenantUpdateRequest;
 import com.ecofood.core.dto.UserCreateRequest;
@@ -87,6 +88,8 @@ public class TenantServiceImpl implements TenantService {
   private final CoreEnterpriseClient enterpriseClient;
   private final ACLService aclService;
   private final KeycloakTokenVerifier keycloakTokenVerifier;
+  /** Tenant-directory-only Enterprise → Regional Enterprise reach (see its javadoc). */
+  private final TenantDirectoryScope directoryScope;
 
   @Value("${app.tenant.login-theme}")
   private String loginTheme;
@@ -289,7 +292,12 @@ public class TenantServiceImpl implements TenantService {
         && level != RoleLevel.TENANT) {
       throw new ForbiddenException("Caller's role level does not grant access to update tenants");
     }
-    if (!unrestricted && !isWithinCallersScope(tenant, AuthenticationContext.getTenantId())) {
+    ObjectId callerTenantId = unrestricted ? null : AuthenticationContext.getTenantId();
+    // Same reach as the directory: an Enterprise also manages its Regional
+    // Enterprises and their sub-tenants (TenantDirectoryScope).
+    if (!unrestricted
+        && !isWithinCallersScope(tenant, callerTenantId)
+        && !directoryScope.isInRegionalBranch(tenant, callerTenantId)) {
       throw new ForbiddenException("Caller is not allowed to update this tenant");
     }
 
@@ -335,9 +343,54 @@ public class TenantServiceImpl implements TenantService {
             .orElseThrow(() -> new IllegalArgumentException("No ECO tenant has been onboarded yet")));
   }
 
+  /** Original self + direct sub-tenant scope — unchanged for every existing caller. */
   @Override
   public PageResponse<TenantResponse> listTenantDirectory(int page, int size, String sort, String search) {
-    RoleLevel level = aclService.getMaxLevel();
+    Page<TenantEntity> result = directoryPage(aclService.getMaxLevel(), page, size, sort, search, false);
+    return PageResponse.<TenantResponse>builder()
+        .content(result.getContent().stream().map(this::toResponse).toList())
+        .page(result.getNumber())
+        .size(result.getSize())
+        .totalElements(result.getTotalElements())
+        .totalPages(result.getTotalPages())
+        .build();
+  }
+
+  /**
+   * includeRegional=true (Tenant tab only) also lets an Enterprise caller see
+   * its Regional Enterprises and their sub-tenants. Other directory consumers
+   * (Proposition partner picker, user role-assignment picker) keep the
+   * original scope because their backend validation still uses
+   * getScopedTenantIds. Each row carries its parent (TenantDirectoryScope).
+   */
+  @Override
+  public PageResponse<TenantDirectoryEntryResponse> listTenantDirectoryEntries(
+      int page, int size, String sort, String search, boolean includeRegional) {
+    Page<TenantEntity> result = directoryPage(aclService.getMaxLevel(), page, size, sort, search, includeRegional);
+    Map<String, TenantDirectoryScope.Parent> parents =
+        directoryScope.parents(result.getContent().stream().map(TenantEntity::getIdAsString).toList());
+    return PageResponse.<TenantDirectoryEntryResponse>builder()
+        .content(result.getContent().stream()
+            .map(tenant -> toDirectoryEntry(toResponse(tenant), parents.get(tenant.getIdAsString())))
+            .toList())
+        .page(result.getNumber())
+        .size(result.getSize())
+        .totalElements(result.getTotalElements())
+        .totalPages(result.getTotalPages())
+        .build();
+  }
+
+  private static TenantDirectoryEntryResponse toDirectoryEntry(TenantResponse tenant, TenantDirectoryScope.Parent parent) {
+    return TenantDirectoryEntryResponse.builder()
+        .tenant(tenant)
+        .parentTenantId(parent == null ? null : parent.tenantId())
+        .parentTenantName(parent == null ? null : parent.tenantName())
+        .parentRelation(parent == null ? null : parent.relation())
+        .build();
+  }
+
+  private Page<TenantEntity> directoryPage(
+      RoleLevel level, int page, int size, String sort, String search, boolean includeRegional) {
     boolean unrestricted = level == RoleLevel.SYSTEM;
     // TENANT-level is allowed too (TENANT_PARTNERSHIP_MANAGER's Tenant
     // sub-tab) — the self+sub-tenant scoping below naturally degenerates to
@@ -352,15 +405,17 @@ public class TenantServiceImpl implements TenantService {
 
     ObjectId callerTenantId = unrestricted ? null : AuthenticationContext.getTenantId();
     Pageable pageable = PageRequest.of(page, Math.min(Math.max(size, 1), MAX_DIRECTORY_PAGE_SIZE), resolveDirectorySort(sort));
-    Page<TenantEntity> result = tenantRepository.findDirectory(callerTenantId, unrestricted, search, pageable);
-
-    return PageResponse.<TenantResponse>builder()
-        .content(result.getContent().stream().map(this::toResponse).toList())
-        .page(result.getNumber())
-        .size(result.getSize())
-        .totalElements(result.getTotalElements())
-        .totalPages(result.getTotalPages())
-        .build();
+    // An Enterprise also sees its Regional Enterprises and their sub-tenants;
+    // every other caller keeps the self + direct sub-tenant scope.
+    Set<ObjectId> regional =
+        unrestricted || !includeRegional ? Set.of() : directoryScope.regionalTenantIds(callerTenantId);
+    if (!regional.isEmpty()) {
+      Set<ObjectId> roots = new java.util.LinkedHashSet<>();
+      roots.add(callerTenantId);
+      roots.addAll(regional);
+      return tenantRepository.findDirectoryInScope(roots, search, pageable);
+    }
+    return tenantRepository.findDirectory(callerTenantId, unrestricted, search, pageable);
   }
 
   private Sort resolveDirectorySort(String sort) {

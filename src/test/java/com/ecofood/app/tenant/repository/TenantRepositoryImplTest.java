@@ -116,6 +116,38 @@ class TenantRepositoryImplTest {
   }
 
   @Test
+  void directoryInScopeMatchesEveryRootOrAMasterRelationToAnyRoot() {
+    ObjectId regionalTenantId = new ObjectId();
+    tenantRepositoryImpl.findDirectoryInScope(List.of(callerTenantId, regionalTenantId), "acme", PageRequest.of(0, 20));
+
+    ArgumentCaptor<Query> captor = ArgumentCaptor.forClass(Query.class);
+    verifyCountAndFindUsedTheSameQuery(captor);
+    Document queryObject = captor.getValue().getQueryObject();
+    assertThat(queryObject.get("deleted")).isEqualTo(new Document("$ne", true));
+    assertThat(queryObject).containsKey("tenant_name");
+    @SuppressWarnings("unchecked")
+    List<Document> orClauses = (List<Document>) queryObject.get("$or");
+    assertThat(orClauses).hasSize(2);
+    assertThat(orClauses.get(0).get("_id")).isEqualTo(new Document("$in", List.of(callerTenantId, regionalTenantId)));
+    Document criteria = (Document) ((Document) orClauses.get(1).get("party_to_party_relation")).get("$elemMatch");
+    assertThat(criteria).containsEntry("relationship_type_code", "MT");
+    assertThat(criteria.get("to_party_identifier")).isEqualTo(new Document("$in", List.of(callerTenantId, regionalTenantId)));
+  }
+
+  @Test
+  void regionalEnterpriseTenantsAreLookedUpByPartnerTypeAndEnterpriseId() {
+    ObjectId enterpriseId = new ObjectId();
+    tenantRepositoryImpl.findRegionalEnterpriseTenants(List.of(enterpriseId));
+
+    ArgumentCaptor<Query> captor = ArgumentCaptor.forClass(Query.class);
+    verify(mongoTemplate).find(captor.capture(), eq(TenantEntity.class));
+    Document queryObject = captor.getValue().getQueryObject();
+    assertThat(queryObject).containsEntry("partner_type.partner_type_code", "REGIONAL_ENTERPRISE");
+    assertThat(queryObject.get("enterprise_identifier")).isEqualTo(new Document("$in", List.of(enterpriseId)));
+    assertThat(tenantRepositoryImpl.findRegionalEnterpriseTenants(List.of())).isEmpty();
+  }
+
+  @Test
   void findScopedTenantIdsUsesTheSameScopeCriteriaAsFindDirectory() {
     TenantEntity self = TenantEntity.builder().tenantName("Self").build();
     self.setId(callerTenantId);

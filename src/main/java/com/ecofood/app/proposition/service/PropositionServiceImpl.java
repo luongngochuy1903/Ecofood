@@ -102,6 +102,7 @@ public class PropositionServiceImpl implements PropositionService {
         validation.revision(p, r.expectedRevision());
         access.plan(actor, p, r.tenantIds());
         parties.validate(p);
+        validation.planCosting(r.costing(), false);
         var plan = newPlan(p, r);
         validation.plan(
                 p,
@@ -129,6 +130,8 @@ public class PropositionServiceImpl implements PropositionService {
         validation.revision(p, r.expectedRevision());
         access.plan(actor, p, r.tenantIds());
         parties.validate(p);
+        validation.planCosting(
+                r.costing(), PropositionValidation.legacyIngredient(storedContent(old)));
         var next = updatedPlan(old, r);
         validation.plan(
                 p,
@@ -616,6 +619,16 @@ public class PropositionServiceImpl implements PropositionService {
         stamp(next);
         saveFamily(next, r);
         return next;
+    }
+
+    /** The Plan's currently stored content; null when it was never created (legacy data). */
+    private ProductProcessResponse storedContent(Plan plan) {
+        try {
+            return productProcesses.get(plan.getIdAsString());
+        } catch (org.springframework.web.server.ResponseStatusException ex) {
+            if (ex.getStatusCode().value() == 404) return null;
+            throw ex;
+        }
     }
 
     private void saveFamily(Plan plan, PlanRequest r) {
