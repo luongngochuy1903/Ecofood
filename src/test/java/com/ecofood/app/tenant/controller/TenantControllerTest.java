@@ -63,10 +63,12 @@ class TenantControllerTest {
   void getTenantDirectoryReturnsEachRowsParentForTheBelongsToColumn() throws Exception {
     when(tenantService.listTenantDirectoryEntries(0, 20, "updatedAt,desc", null, false))
         .thenReturn(entries(0, 20,
-            TenantDirectoryEntryResponse.builder().id("r1").tenantName("Acme North")
+            TenantDirectoryEntryResponse.builder()
+                .tenant(TenantResponse.builder().id("r1").tenantName("Acme North").build())
                 .parentTenantId("e1").parentTenantName("Acme")
                 .parentRelation(TenantDirectoryEntryResponse.RELATION_REGIONAL_ENTERPRISE).build(),
-            TenantDirectoryEntryResponse.builder().id("e1").tenantName("Acme").build()));
+            TenantDirectoryEntryResponse.builder()
+                .tenant(TenantResponse.builder().id("e1").tenantName("Acme").build()).build()));
 
     mockMvc
         .perform(get("/api/v1/tenants/directory"))
@@ -75,6 +77,9 @@ class TenantControllerTest {
         .andExpect(jsonPath("$.content[0].parentTenantId", is("e1")))
         .andExpect(jsonPath("$.content[0].parentTenantName", is("Acme")))
         .andExpect(jsonPath("$.content[0].parentRelation", is("REGIONAL_ENTERPRISE")))
+        // TenantResponse is unwrapped: flat field names, no nested "tenant" object.
+        .andExpect(jsonPath("$.content[0].id", is("r1")))
+        .andExpect(jsonPath("$.content[0].tenant").doesNotExist())
         .andExpect(jsonPath("$.content[1].parentTenantName").doesNotExist());
   }
 
@@ -163,7 +168,8 @@ class TenantControllerTest {
   @Test
   void getTenantDirectoryUsesDefaultsAndReturnsTheServiceResponse() throws Exception {
     when(tenantService.listTenantDirectoryEntries(0, 20, "updatedAt,desc", null, false))
-        .thenReturn(entries(0, 20, TenantDirectoryEntryResponse.builder().tenantName("Acme Foods").build()));
+        .thenReturn(entries(0, 20, TenantDirectoryEntryResponse.builder()
+            .tenant(TenantResponse.builder().tenantName("Acme Foods").build()).build()));
 
     mockMvc
         .perform(get("/api/v1/tenants/directory"))

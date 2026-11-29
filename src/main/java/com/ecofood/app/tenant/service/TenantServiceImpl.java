@@ -382,17 +382,7 @@ public class TenantServiceImpl implements TenantService {
 
   private static TenantDirectoryEntryResponse toDirectoryEntry(TenantResponse tenant, TenantDirectoryScope.Parent parent) {
     return TenantDirectoryEntryResponse.builder()
-        .id(tenant.getId())
-        .tenantName(tenant.getTenantName())
-        .realm(tenant.getRealm())
-        .clientId(tenant.getClientId())
-        .enterpriseId(tenant.getEnterpriseId())
-        .domainUrl(tenant.getDomainUrl())
-        .tenantType(tenant.getTenantType())
-        .partnerTypeCode(tenant.getPartnerTypeCode())
-        .contact(tenant.getContact())
-        .country(tenant.getCountry())
-        .logoUrl(tenant.getLogoUrl())
+        .tenant(tenant)
         .parentTenantId(parent == null ? null : parent.tenantId())
         .parentTenantName(parent == null ? null : parent.tenantName())
         .parentRelation(parent == null ? null : parent.relation())

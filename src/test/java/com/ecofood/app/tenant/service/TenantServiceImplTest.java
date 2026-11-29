@@ -741,7 +741,7 @@ class TenantServiceImplTest {
     assertThat(result.getTotalElements()).isEqualTo(2);
     assertThat(result.getContent().get(0).getParentTenantId()).isNull();
     var row = result.getContent().get(1);
-    assertThat(row.getTenantName()).isEqualTo("Acme North");
+    assertThat(row.getTenant().getTenantName()).isEqualTo("Acme North");
     assertThat(row.getParentTenantId()).isEqualTo(enterpriseId.toHexString());
     assertThat(row.getParentTenantName()).isEqualTo("Acme");
     assertThat(row.getParentRelation()).isEqualTo(com.ecofood.core.dto.TenantDirectoryEntryResponse.RELATION_REGIONAL_ENTERPRISE);
