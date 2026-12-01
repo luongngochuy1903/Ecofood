@@ -1,6 +1,8 @@
 package com.ecofood.app.proposition.service;
 import com.ecofood.app.proposition.entity.PropositionEntity;
 import com.ecofood.core.dto.DashboardProposition;
+import com.ecofood.core.dto.EconomicMetricsRequest;
+import com.ecofood.core.dto.PropositionDefinition;
 import com.ecofood.core.service.DashboardPropositionQueryService;
 import java.util.*;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +30,25 @@ public class DashboardPropositionQueryServiceImpl implements DashboardPropositio
         .map(p -> new DashboardProposition(p.getIdAsString(), p.getDefinition().name(), p.getDefinition().currency(),
             p.getActualMetrics() == null ? List.of() : p.getActualMetrics().stream().filter(r -> r.tenantId() == null || tenant.equals(r.tenantId()))
                 .map(r -> new com.ecofood.core.dto.EconomicMetricsRequest(r.month(), r.year(), r.totalSalesVolume(), r.profit(), r.ingredientCost(),
-                    r.platformCost(), r.quarter(), r.revenue(), r.tenantId(), r.currency() == null ? p.getDefinition().currency() : r.currency())).toList())).toList();
+                    r.platformCost(), r.quarter(), r.revenue(), r.tenantId(), r.currency() == null ? p.getDefinition().currency() : r.currency())).toList(),
+            expected(p.getDefinition(), tenant))).toList();
+  }
+  /**
+   * The Proposition-level target (rows without tenantId) plus this tenant's own partner target
+   * (rows tagged with the tenant). The dashboard decides which one applies from the selected tenant.
+   */
+  private static List<EconomicMetricsRequest> expected(PropositionDefinition d, String tenant) {
+    List<EconomicMetricsRequest> result = new ArrayList<>(tag(d.expectMetrics(), null, d.currency()));
+    if (d.partnerMetrics() != null) d.partnerMetrics().stream()
+        .filter(m -> m != null && tenant.equals(m.tenantId()))
+        .forEach(m -> result.addAll(tag(m.expectMetrics(), tenant, d.currency())));
+    return List.copyOf(result);
+  }
+  private static List<EconomicMetricsRequest> tag(List<EconomicMetricsRequest> rows, String tenant, String currency) {
+    if (rows == null) return List.of();
+    return rows.stream().filter(Objects::nonNull)
+        .map(r -> new EconomicMetricsRequest(r.month(), r.year(), r.totalSalesVolume(), r.profit(), r.ingredientCost(),
+            r.platformCost(), r.quarter(), r.revenue(), tenant, r.currency() == null ? currency : r.currency()))
+        .toList();
   }
 }
