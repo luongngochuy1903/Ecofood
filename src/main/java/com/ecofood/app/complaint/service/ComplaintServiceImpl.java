@@ -34,6 +34,9 @@ public class ComplaintServiceImpl implements ComplaintService {
   private static final String REQUIRED_REVISION_AND_NOTE = "Current revision and note are required";
   private static final String CUSTOMER_ID = "customerId";
   private static final String QUEUE_TENANT_ID = "queue.tenantId";
+  private static final String CUSTOMER_COMPLAINT_SLOT = "customerComplaintSlot";
+  private static final String ASSIGNED_TO = "assignedTo";
+  private static final String ADMIN_OWNER_ID = "adminOwnerId";
   private static final int CUSTOMER_COMPLAINT_LIMIT = 3;
   private final MongoTemplate mongo;
   private final ComplaintRepository complaints;
@@ -82,8 +85,8 @@ public class ComplaintServiceImpl implements ComplaintService {
     mongo.updateMulti(
         Query.query(Criteria.where(CUSTOMER_ID).is(actor.userId())
             .and("status").in(ComplaintStatusEnum.RESOLVED, ComplaintStatusEnum.CLOSED)
-            .and("customerComplaintSlot").exists(true)),
-        new Update().unset("customerComplaintSlot"),
+            .and(CUSTOMER_COMPLAINT_SLOT).exists(true)),
+        new Update().unset(CUSTOMER_COMPLAINT_SLOT),
         Complaint.class);
     for (int attempt = 0; attempt < CUSTOMER_COMPLAINT_LIMIT; attempt++) {
       var previous = mongo.find(
@@ -121,7 +124,7 @@ public class ComplaintServiceImpl implements ComplaintService {
         }
         // Only a collision on this account's quota slot is safe to retry.
         boolean quotaRace = race.getMessage() != null && race.getMessage().contains("uq_complaint_customer_slot");
-        if (!quotaRace && !mongo.exists(Query.query(Criteria.where(CUSTOMER_ID).is(actor.userId()).and("customerComplaintSlot").is(slot)), Complaint.class)) {
+        if (!quotaRace && !mongo.exists(Query.query(Criteria.where(CUSTOMER_ID).is(actor.userId()).and(CUSTOMER_COMPLAINT_SLOT).is(slot)), Complaint.class)) {
           throw new ResponseStatusException(HttpStatus.CONFLICT, "Complaint storage constraint conflict; check complaint collection indexes");
         }
       }
@@ -198,7 +201,7 @@ public class ComplaintServiceImpl implements ComplaintService {
     }
     var scope = Criteria.where(QUEUE_TENANT_ID).is(a.tenantId()).and("complaintType").in(type == null ? a.types() : List.of(type));
     if (!a.administrator()) {
-      scope.and("assignedTo").is(a.userId());
+      scope.and(ASSIGNED_TO).is(a.userId());
     }
     return list(scope, status, page, size);
   }
@@ -270,10 +273,10 @@ public class ComplaintServiceImpl implements ComplaintService {
           throw conflict();
         }
         next = ComplaintStatusEnum.IN_PROGRESS;
-        update.set("assignedTo", a.userId());
+        update.set(ASSIGNED_TO, a.userId());
         event = "ACCEPTED";
         if (a.administrator() && c.getAdminOwnerId() == null) {
-          update.set("adminOwnerId", a.userId());
+          update.set(ADMIN_OWNER_ID, a.userId());
         }
         note = "Assignee: " + Objects.toString(c.getAssignedTo(), "UNASSIGNED") + " -> " + a.userId() + "\n" + note;
       }
@@ -287,7 +290,7 @@ public class ComplaintServiceImpl implements ComplaintService {
         if (blank(input.assignedTo()) == null || !admins.eligibleHandler(input.assignedTo(), a.tenantId(), c.getComplaintType())) {
           throw bad("Assignee must be an authorized handler in this queue");
         }
-        update.set("assignedTo", input.assignedTo()).set("adminOwnerId", a.userId());
+        update.set(ASSIGNED_TO, input.assignedTo()).set(ADMIN_OWNER_ID, a.userId());
         event = "ASSIGNED";
         if (c.getStatus() == ComplaintStatusEnum.SUBMITTED) {
           next = ComplaintStatusEnum.IN_PROGRESS;
@@ -313,7 +316,7 @@ public class ComplaintServiceImpl implements ComplaintService {
         }
         String admin = admins.supportAdmin(c);
         next = ComplaintStatusEnum.IN_PROGRESS;
-        update.set("assignedTo", admin).set("adminOwnerId", admin);
+        update.set(ASSIGNED_TO, admin).set(ADMIN_OWNER_ID, admin);
         event = "SUPPORT_REQUESTED";
         note = "Support requested; reassigned to admin: " + admin + "\n" + note;
       }
@@ -344,7 +347,7 @@ public class ComplaintServiceImpl implements ComplaintService {
       update.set("closedAt", now);
     }
     if (next == ComplaintStatusEnum.RESOLVED || next == ComplaintStatusEnum.CLOSED) {
-      update.unset("customerComplaintSlot");
+      update.unset(CUSTOMER_COMPLAINT_SLOT);
     }
     if (businessEvent != null) {
       update.push("handoffs", new Complaint.Handoff(submission(c, businessEvent, now), true));

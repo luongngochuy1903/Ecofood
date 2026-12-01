@@ -29,6 +29,8 @@ import org.springframework.web.server.ResponseStatusException;
 @Configuration
 @RequiredArgsConstructor
 public class ComplaintNotification implements NotificationAudience {
+  private static final String COMPLAINT_CREATED = "COMPLAINT_CREATED";
+  private static final String COMPLAINT_RESOLVED = "COMPLAINT_RESOLVED";
   private final MongoTemplate mongo;
   private final ComplaintRepository complaints;
   private final SubmissionRepository submissions;
@@ -37,17 +39,17 @@ public class ComplaintNotification implements NotificationAudience {
 
   @Bean
   public NotificationEventSource complaintCreatedSource() {
-    return source("COMPLAINT_CREATED");
+    return source(COMPLAINT_CREATED);
   }
 
   @Bean
   public NotificationEventSource complaintResolvedSource() {
-    return source("COMPLAINT_RESOLVED");
+    return source(COMPLAINT_RESOLVED);
   }
 
   @Override
   public boolean supports(String event) {
-    return "COMPLAINT_CREATED".equals(event) || "COMPLAINT_RESOLVED".equals(event);
+    return COMPLAINT_CREATED.equals(event) || COMPLAINT_RESOLVED.equals(event);
   }
 
   private NotificationEventSource source(String type) {
@@ -65,7 +67,7 @@ public class ComplaintNotification implements NotificationAudience {
         values.put("complaintId", c.getId());
         values.put("complaintSubject", c.getSubject());
         values.put("complaintType", c.getComplaintType().name());
-        values.put("complaintStatus", type.equals("COMPLAINT_CREATED") ? "SUBMITTED" : "RESOLVED");
+        values.put("complaintStatus", type.equals(COMPLAINT_CREATED) ? "SUBMITTED" : "RESOLVED");
         values.put("complaintDescription", c.getDescription());
         if (c.getCustomerTenantId() != null) {
           values.put("customerTenantId", c.getCustomerTenantId());
@@ -83,7 +85,7 @@ public class ComplaintNotification implements NotificationAudience {
         if (c.getComplaintType() == ComplaintTypeEnum.TENANT) {
           values.put("invoiceId", c.getInvoiceId());
         }
-        if (type.equals("COMPLAINT_RESOLVED")) {
+        if (type.equals(COMPLAINT_RESOLVED)) {
           c.getEvents().stream().filter(e -> "RESOLVED".equals(e.eventType())).findFirst().ifPresent(e -> values.put("resolution", e.note()));
         }
         return new Context(null, true, Map.copyOf(values));
@@ -116,24 +118,32 @@ public class ComplaintNotification implements NotificationAudience {
     if (r.invoiceCustomer() || !safe(r.emails()).isEmpty()) {
       throw bad("Complaint recipients must be scoped users/roles; no external emails or Invoice customer selector");
     }
-    if ("COMPLAINT_RESOLVED".equals(event)) {
-      if (!Boolean.TRUE.equals(r.complaintCustomer()) || !safe(r.userIds()).isEmpty() || !safe(r.roles()).isEmpty() || !safe(r.permissions()).isEmpty()) {
-        throw bad("COMPLAINT_RESOLVED requires only complaintCustomer=true");
-      }
+    if (COMPLAINT_RESOLVED.equals(event)) {
+      validateResolvedRecipients(r);
     } else {
-      if (Boolean.TRUE.equals(r.complaintCustomer())) {
-        throw bad("COMPLAINT_CREATED is for queue Admins only");
+      validateCreatedRecipients(actor, r, tenant);
+    }
+  }
+
+  private void validateResolvedRecipients(NotificationDtos.Recipients r) {
+    if (!Boolean.TRUE.equals(r.complaintCustomer()) || !safe(r.userIds()).isEmpty() || !safe(r.roles()).isEmpty() || !safe(r.permissions()).isEmpty()) {
+      throw bad("COMPLAINT_RESOLVED requires only complaintCustomer=true");
+    }
+  }
+
+  private void validateCreatedRecipients(ComplaintAccess.Actor actor, NotificationDtos.Recipients r, String tenant) {
+    if (Boolean.TRUE.equals(r.complaintCustomer())) {
+      throw bad("COMPLAINT_CREATED is for queue Admins only");
+    }
+    for (String id : safe(r.userIds())) {
+      if (actor.types().stream().noneMatch(t -> access.eligible(id, tenant, t))) {
+        throw bad("Recipient is not an eligible queue Admin");
       }
-      for (String id : safe(r.userIds())) {
-        if (actor.types().stream().noneMatch(t -> access.eligible(id, tenant, t))) {
-          throw bad("Recipient is not an eligible queue Admin");
-        }
-      }
-      for (String role : safe(r.roles())) {
-        if (!(role.equals("TENANT_ADMIN") && actor.types().contains(ComplaintTypeEnum.TENANT))
-            && !(role.equals("ECO_ADMIN") && actor.types().contains(ComplaintTypeEnum.ECOSYSTEM))) {
-          throw bad("Role is not an eligible queue Admin");
-        }
+    }
+    for (String role : safe(r.roles())) {
+      if (!(role.equals("TENANT_ADMIN") && actor.types().contains(ComplaintTypeEnum.TENANT))
+          && !(role.equals("ECO_ADMIN") && actor.types().contains(ComplaintTypeEnum.ECOSYSTEM))) {
+        throw bad("Role is not an eligible queue Admin");
       }
     }
   }
@@ -144,7 +154,7 @@ public class ComplaintNotification implements NotificationAudience {
     if (!Objects.equals(rule.getTenantId(), event.tenantId()) || !Objects.equals(rule.getEventType(), event.event())) {
       return List.of();
     }
-    if ("COMPLAINT_RESOLVED".equals(event.event())) {
+    if (COMPLAINT_RESOLVED.equals(event.event())) {
       var u = verifiedReporter(c);
       return u == null ? List.of() : List.of(new NotificationRecipients.Recipient(canonical(u.getEmail()), u.getIdAsString()));
     }
@@ -167,7 +177,7 @@ public class ComplaintNotification implements NotificationAudience {
       if (!Objects.equals(event.tenantId(), notification.getTenantId()) || !Objects.equals(event.event(), notification.getType())) {
         return false;
       }
-      if ("COMPLAINT_RESOLVED".equals(event.event())) {
+      if (COMPLAINT_RESOLVED.equals(event.event())) {
         var reporter = verifiedReporter(c);
         return reporter != null
             && reporter.getIdAsString().equals(notification.getRecipientUserId())

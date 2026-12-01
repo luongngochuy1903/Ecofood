@@ -23,19 +23,21 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 @RestControllerAdvice(assignableTypes = {TransactionController.class, BatchTransactionController.class})
 public class TransactionApiErrors {
 
+  private static final String MESSAGE = "message";
+
   @ExceptionHandler(HttpMessageNotReadableException.class)
   public ResponseEntity<Map<String, String>> invalidPayload(HttpMessageNotReadableException ex) {
-    return ResponseEntity.badRequest().body(Map.of("message", "Malformed transaction JSON"));
+    return ResponseEntity.badRequest().body(Map.of(MESSAGE, "Malformed transaction JSON"));
   }
 
   @ExceptionHandler(MethodArgumentTypeMismatchException.class)
   public ResponseEntity<Map<String, String>> invalidParameter(MethodArgumentTypeMismatchException ex) {
-    return ResponseEntity.badRequest().body(Map.of("message", "Invalid query parameter: " + ex.getName()));
+    return ResponseEntity.badRequest().body(Map.of(MESSAGE, "Invalid query parameter: " + ex.getName()));
   }
 
   @ExceptionHandler(KpiProcessingException.class)
   public ResponseEntity<Map<String, String>> unavailable(KpiProcessingException failure) {
     return ResponseEntity.status(503).body(Map.of("code", failure.code(),
-        "message", "Batch not accepted: MongoDB transaction capability is unavailable"));
+        MESSAGE, "Batch not accepted: MongoDB transaction capability is unavailable"));
   }
 }
