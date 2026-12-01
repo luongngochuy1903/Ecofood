@@ -7,8 +7,10 @@ import static org.mockito.Mockito.*;
 
 import com.ecofood.app.complaint.entity.Complaint;
 import com.ecofood.app.complaint.integration.ComplaintNotification;
+import com.ecofood.app.complaint.repository.ComplaintRepository;
 import com.ecofood.app.complaint.security.ComplaintAccess;
 import com.ecofood.app.complaint.service.ComplaintServiceImpl;
+import com.ecofood.app.submission.repository.SubmissionRepository;
 import com.ecofood.app.customer.entity.CustomerUser;
 import com.ecofood.app.notification.config.NotificationSettings;
 import com.ecofood.app.notification.delivery.NotificationDelivery;
@@ -49,7 +51,14 @@ class ComplaintNotificationTest {
     when(directory.user(ADMIN,TENANT)).thenReturn(admin); when(directory.users(TENANT)).thenReturn(List.of(admin));
     when(directory.claims(admin,TENANT)).thenReturn(new UserAccessClaims(List.of("TENANT_ADMIN"),List.of(ComplaintAccess.READ,ComplaintAccess.MANAGE),List.of()));
     var settings=new NotificationSettings("from@example.org",true,3,"");
-    adapter=new ComplaintNotification(db.mongo,directory,access); var recipients=new NotificationRecipients(directory,settings); recipients.setAudiences(List.of(adapter));
+    // Delegate into the same simulated Mongo as `db.mongo` (not a fixed
+    // captured object) because tests mutate the raw Complaint/Submission
+    // document mid-test and expect the next lookup to see it.
+    var complaints=mock(ComplaintRepository.class);
+    when(complaints.findById(anyString())).thenAnswer(invocation -> Optional.ofNullable(db.mongo.findById(invocation.getArgument(0),Complaint.class)));
+    var submissions=mock(SubmissionRepository.class);
+    when(submissions.findById(anyString())).thenAnswer(invocation -> Optional.ofNullable(db.mongo.findById(invocation.getArgument(0),Submission.class)));
+    adapter=new ComplaintNotification(db.mongo,complaints,submissions,directory,access); var recipients=new NotificationRecipients(directory,settings); recipients.setAudiences(List.of(adapter));
     processor=new NotificationProcessor(db.mongo,List.of(adapter.complaintCreatedSource(),adapter.complaintResolvedSource()),recipients,new NotificationTemplate(),settings,new com.ecofood.app.notification.service.ComplaintEmailRenderer(new com.ecofood.app.notification.service.ComplaintEmailBranding(db.mongo,"https"),directory));
     sender=mock(NotificationEmailSender.class); delivery=new NotificationDelivery(db.mongo,sender,recipients,settings);
     c=new Complaint(); c.setId("complaint"); c.setCustomerId(USER); c.setCustomerTenantId(TENANT); c.setTenantId(TENANT); c.setComplaintType(ComplaintTypeEnum.TENANT);

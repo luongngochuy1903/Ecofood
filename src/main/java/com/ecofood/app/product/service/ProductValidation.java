@@ -47,7 +47,10 @@ public class ProductValidation {
     if (code == null || !code.trim().matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}"))
       bad("Product code is required (1-64 letters, digits, dots, underscores or hyphens)");
     if (category == null || category.isBlank()) bad("Category is required");
-    if (imageUrl != null && !imageUrl.isBlank()) {
+    // An uploaded image's fileId (see FileStorageService) is a bare 24-char
+    // hex ObjectId, not a URL — accepted as-is here and resolved to a real
+    // URL at read time; anything else must still be a real HTTP(S) URL.
+    if (imageUrl != null && !imageUrl.isBlank() && !org.bson.types.ObjectId.isValid(imageUrl)) {
       try {
         java.net.URI uri = java.net.URI.create(imageUrl);
         if (!("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))

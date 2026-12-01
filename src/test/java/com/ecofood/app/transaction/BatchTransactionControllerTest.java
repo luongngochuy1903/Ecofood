@@ -6,6 +6,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import com.ecofood.app.transaction.controller.BatchTransactionController;
 import com.ecofood.app.transaction.csv.BatchTransactionCsvParser;
+import com.ecofood.app.transaction.exception.TransactionApiErrors;
+import com.ecofood.app.transaction.security.TransactionAccess;
 import com.ecofood.app.transaction.service.BatchTransactionService;
 import com.ecofood.app.transaction.dto.BatchTransactionDtos.*;
 import com.ecofood.app.config.GlobalExceptionHandler;
@@ -24,11 +26,11 @@ class BatchTransactionControllerTest {
       {"transaction":{"invoices":[{"items":[{"planId":"plan","quantity":1,"actualPrice":50000}]}]}}
       """;
   private BatchTransactionController controller(BatchTransactionService service) {
-    return new BatchTransactionController(service, new BatchTransactionCsvParser());
+    return new BatchTransactionController(service, new BatchTransactionCsvParser(), new TransactionAccess());
   }
   @Test void missingPermissionCannotSubmitAndIdentityComesFromInternalToken() throws Exception {
     var service=mock(BatchTransactionService.class);
-    var mvc=MockMvcBuilders.standaloneSetup(controller(service)).setControllerAdvice(new GlobalExceptionHandler()).build();
+    var mvc=MockMvcBuilders.standaloneSetup(controller(service)).setControllerAdvice(new GlobalExceptionHandler(), new TransactionApiErrors()).build();
     try(var auth=mockStatic(AuthenticationContext.class)) {
       auth.when(AuthenticationContext::getPermissions).thenReturn(List.of());
       mvc.perform(post("/api/v1/sales/transactions").contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isForbidden());verifyNoInteractions(service);
@@ -41,14 +43,14 @@ class BatchTransactionControllerTest {
   }
   @Test void fractionalPlanQuantityIsNotSilentlyTruncated() throws Exception {
     var service=mock(BatchTransactionService.class);
-    var mvc=MockMvcBuilders.standaloneSetup(controller(service)).setControllerAdvice(new GlobalExceptionHandler()).build();
+    var mvc=MockMvcBuilders.standaloneSetup(controller(service)).setControllerAdvice(new GlobalExceptionHandler(), new TransactionApiErrors()).build();
     mvc.perform(post("/api/v1/sales/transactions").contentType(MediaType.APPLICATION_JSON).content(BODY.replace("\"quantity\":1","\"quantity\":1.5")))
         .andExpect(status().isBadRequest());
     verifyNoInteractions(service);
   }
   @Test void unsupportedMongoTransactionsReturn503WithoutFalseConfirmation() throws Exception {
     var service=mock(BatchTransactionService.class);
-    var mvc=MockMvcBuilders.standaloneSetup(controller(service)).setControllerAdvice(new GlobalExceptionHandler()).build();
+    var mvc=MockMvcBuilders.standaloneSetup(controller(service)).setControllerAdvice(new GlobalExceptionHandler(), new TransactionApiErrors()).build();
     try(var auth=mockStatic(AuthenticationContext.class)) {
       auth.when(AuthenticationContext::getPermissions).thenReturn(List.of("TRANSACTION_SUBMIT"));
       auth.when(AuthenticationContext::getClaims).thenReturn(Jwts.claims().subject("seller").add("tenantId","tenant").build());

@@ -109,7 +109,9 @@ class ProductApiTest {
         mock(com.ecofood.core.client.CoreUserQueryClient.class);
     when(userQueryClient.getById(any())).thenReturn(
         com.ecofood.core.dto.UserQueryResponse.builder().firstName("Anh").lastName("Nguyen").build());
-    ProductProcessMapper productProcessMapper = new ProductProcessMapper(enterpriseQueryClient, userQueryClient);
+    com.ecofood.app.file.service.FileStorageService fileStorageService =
+        mock(com.ecofood.app.file.service.FileStorageService.class);
+    ProductProcessMapper productProcessMapper = new ProductProcessMapper(enterpriseQueryClient, userQueryClient, fileStorageService);
     ProductServiceImpl service = new ProductServiceImpl(productRepository, versionRepository, authorization,
         new ProductValidation(), mock(ProductAuditService.class), mock(com.ecofood.app.product.service.ProductVersionReviewService.class),
         mock(com.ecofood.core.service.PropositionService.class), sequenceGeneratorService, productProcessMapper);

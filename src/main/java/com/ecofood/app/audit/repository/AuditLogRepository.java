@@ -15,6 +15,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 @RequiredArgsConstructor
 public class AuditLogRepository {
+  private static final String ACTOR_ID = "actorId";
   private final MongoTemplate mongo;
 
   public void insert(AuditLogEntity event) { mongo.insert(event); }
@@ -25,10 +26,14 @@ public class AuditLogRepository {
 
   public List<AuditLogEntity> list(String tenant, Filter f) {
     Query query = Query.query(Criteria.where("tenantId").is(tenant));
-    if (f.actorId() != null) query.addCriteria(Criteria.where("actorId").is(f.actorId()));
-    if (f.action() != null) query.addCriteria(Criteria.where("action").is(f.action()));
-    if (f.module() != null) query.addCriteria(Criteria.where("controller").is(f.module() + "Controller"));
-    if (f.outcome() != null) query.addCriteria(Criteria.where("outcome").is(f.outcome()));
+    if (f.actorId() != null)
+      query.addCriteria(Criteria.where(ACTOR_ID).is(f.actorId()));
+    if (f.action() != null)
+      query.addCriteria(Criteria.where("action").is(f.action()));
+    if (f.module() != null)
+      query.addCriteria(Criteria.where("controller").is(f.module() + "Controller"));
+    if (f.outcome() != null)
+      query.addCriteria(Criteria.where("outcome").is(f.outcome()));
     if (f.from() != null || f.to() != null) {
       Criteria time = Criteria.where("timestamp");
       if (f.from() != null) time.gte(f.from());
@@ -42,8 +47,8 @@ public class AuditLogRepository {
 
   public List<String> actors(String tenant, String prefix) {
     Criteria scope = Criteria.where("tenantId").is(tenant);
-    if (!prefix.isEmpty()) scope.and("actorId").regex("^" + Pattern.quote(prefix));
-    var pipeline = Aggregation.newAggregation(Aggregation.match(scope), Aggregation.group("actorId"),
+    if (!prefix.isEmpty()) scope.and(ACTOR_ID).regex("^" + Pattern.quote(prefix));
+    var pipeline = Aggregation.newAggregation(Aggregation.match(scope), Aggregation.group(ACTOR_ID),
         Aggregation.sort(Sort.Direction.ASC, "_id"), Aggregation.limit(20));
     return mongo.aggregate(pipeline, AuditLogEntity.class, Document.class).getMappedResults().stream()
         .map(row -> row.getString("_id")).toList();

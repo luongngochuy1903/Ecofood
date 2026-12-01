@@ -33,35 +33,71 @@ public class CatalogAccess {
   private final NotificationDirectory directory;
   private final CoreTenantQueryClient tenants;
   private final MongoTemplate mongo;
+
   public record Actor(String userId, PropositionTenantReference tenant, Set<String> productIds, Set<String> permissions) {
-    public void require(String permission) { if(!permissions.contains(permission)) throw denied(); }
-    public void product(String id) { if(productIds!=null && !productIds.contains(id)) throw denied(); }
+    public void require(String permission) {
+      if (!permissions.contains(permission)) {
+        throw denied();
+      }
+    }
+
+    public void product(String id) {
+      if (productIds != null && !productIds.contains(id)) {
+        throw denied();
+      }
+    }
   }
+
   public Actor current() {
     try {
-      String id=AuthenticationContext.getUserId().toHexString();
-      String tenant=AuthenticationContext.getTenantId().toHexString();
-      return resolve(id,tenant,Optional.ofNullable(AuthenticationContext.getRoles()).orElse(List.of()),Optional.ofNullable(AuthenticationContext.getPermissions()).orElse(List.of()));
-    } catch(ResponseStatusException e) { throw e; } catch(RuntimeException invalid) { throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Internal Employee authentication required"); }
+      String id = AuthenticationContext.getUserId().toHexString();
+      String tenant = AuthenticationContext.getTenantId().toHexString();
+      return resolve(id, tenant,
+          Optional.ofNullable(AuthenticationContext.getRoles()).orElse(List.of()),
+          Optional.ofNullable(AuthenticationContext.getPermissions()).orElse(List.of()));
+    } catch (ResponseStatusException e) {
+      throw e;
+    } catch (RuntimeException invalid) {
+      throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Internal Employee authentication required");
+    }
   }
+
   /** External requests recheck the live authority which published this scope; no employee JWT is reused externally. */
-  public Actor publisher(String id,String tenant) {
-    var actor=resolve(id,tenant,null,null); actor.require(PUBLISH); return actor;
+  public Actor publisher(String id, String tenant) {
+    var actor = resolve(id, tenant, null, null);
+    actor.require(PUBLISH);
+    return actor;
   }
-  private Actor resolve(String id,String tenant,List<String> tokenRoles,List<String> tokenPermissions) {
-    var user=directory.user(id,tenant);
-    if(user==null || user.getUserCategory()==null || !"PARTNER".equals(user.getUserCategory().getUserCategoryCode())) throw denied();
-    var reference=tenants.propositionReference(tenant); if(reference.deleted() || reference.partnerType()==PartnerTypeEnum.ECO) throw denied();
-    var live=directory.claims(user,tenant);
-    Set<String> roles=new HashSet<>(live.roles());
-    Set<String> permissions=new HashSet<>(live.permissions());
-    if(tokenRoles!=null) roles.retainAll(tokenRoles); if(tokenPermissions!=null) permissions.retainAll(tokenPermissions);
-    String prefix=rolePrefix(reference);
-    if(List.of(prefix+"_ADMIN",prefix+"_PRODUCT_MANAGER",prefix+"_EMPLOYEE").stream().noneMatch(roles::contains)) throw denied();
+
+  private Actor resolve(String id, String tenant, List<String> tokenRoles, List<String> tokenPermissions) {
+    var user = directory.user(id, tenant);
+    if (user == null || user.getUserCategory() == null || !"PARTNER".equals(user.getUserCategory().getUserCategoryCode())) {
+      throw denied();
+    }
+    var reference = tenants.propositionReference(tenant);
+    if (reference.deleted() || reference.partnerType() == PartnerTypeEnum.ECO) {
+      throw denied();
+    }
+    var live = directory.claims(user, tenant);
+    Set<String> roles = new HashSet<>(live.roles());
+    Set<String> permissions = new HashSet<>(live.permissions());
+    if (tokenRoles != null) {
+      roles.retainAll(tokenRoles);
+    }
+    if (tokenPermissions != null) {
+      permissions.retainAll(tokenPermissions);
+    }
+    String prefix = rolePrefix(reference);
+    if (List.of(prefix + "_ADMIN", prefix + "_PRODUCT_MANAGER", prefix + "_EMPLOYEE").stream().noneMatch(roles::contains)) {
+      throw denied();
+    }
     permissions.add(READ);
-    if(roles.contains(prefix+"_ADMIN")) permissions.addAll(Set.of(MANAGE,PUBLISH,GRANT));
-    return new Actor(id,reference,productScope(id,tenant),Set.copyOf(permissions));
+    if (roles.contains(prefix + "_ADMIN")) {
+      permissions.addAll(Set.of(MANAGE, PUBLISH, GRANT));
+    }
+    return new Actor(id, reference, productScope(id, tenant), Set.copyOf(permissions));
   }
+
   private String rolePrefix(PropositionTenantReference reference) {
     if (reference.partnerType() == PartnerTypeEnum.ENTERPRISE
         || reference.partnerType() == PartnerTypeEnum.REGIONAL_ENTERPRISE) {
@@ -111,5 +147,8 @@ public class CatalogAccess {
       }
     }
   }
-  static ResponseStatusException denied() { return new ResponseStatusException(HttpStatus.FORBIDDEN,"Catalog Employee permission or data scope denied"); }
+
+  static ResponseStatusException denied() {
+    return new ResponseStatusException(HttpStatus.FORBIDDEN, "Catalog Employee permission or data scope denied");
+  }
 }

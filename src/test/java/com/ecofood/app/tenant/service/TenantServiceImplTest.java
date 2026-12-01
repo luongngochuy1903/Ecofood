@@ -82,6 +82,9 @@ class TenantServiceImplTest {
   @Mock private com.ecofood.app.auth.service.KeycloakTokenVerifier keycloakTokenVerifier;
   // Unstubbed by default: no Regional Enterprises → the original self + direct sub-tenant scope.
   @Mock private TenantDirectoryScope directoryScope;
+  // Unstubbed by default: resolveUrl() returning null for an unstubbed call
+  // doesn't affect any existing assertion here (none check TenantResponse.logoUrl).
+  @Mock private com.ecofood.app.file.service.FileStorageService fileStorageService;
 
   private TenantServiceImpl tenantService;
 
@@ -90,7 +93,7 @@ class TenantServiceImplTest {
     tenantService =
         new TenantServiceImpl(
             tenantKeycloakService, tenantRepository, userClient, sequenceGeneratorService, userRoleAssignmentClient,
-            enterpriseClient, aclService, keycloakTokenVerifier, directoryScope);
+            enterpriseClient, aclService, keycloakTokenVerifier, directoryScope, fileStorageService);
     // @Value fields — never populated outside a Spring context, so set
     // directly for this plain Mockito-based unit test.
     ReflectionTestUtils.setField(tenantService, "loginTheme", "app");
