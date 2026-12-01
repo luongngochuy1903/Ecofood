@@ -5,6 +5,7 @@ import com.ecofood.app.auth.dto.ExchangeTokenResponse;
 import com.ecofood.app.auth.dto.LogoutRequest;
 import com.ecofood.app.auth.dto.RefreshTokenRequest;
 import com.ecofood.app.auth.dto.SwitchTenantRequest;
+import com.ecofood.app.auth.service.AuthExchangeService;
 import com.ecofood.app.auth.service.InternalTokenService;
 import com.ecofood.app.auth.service.InternalTokenService.TokenPair;
 import com.ecofood.app.auth.service.KeycloakTokenVerifier;
@@ -22,6 +23,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Verifies the Keycloak token the frontend already obtained (its own
@@ -35,6 +37,11 @@ import org.springframework.web.bind.annotation.RestController;
  * access+refresh token pair (see InternalTokenService for the exact
  * DCMP-matched claim shape). Requires the client's "email" scope to be a
  * DEFAULT (not optional) scope — see TenantServiceImpl.buildPublicClient.
+ *
+ * The actual identity-resolution orchestration (email-claim check,
+ * customer-vs-regular-user branch, realm resolution, minting) lives in
+ * AuthExchangeService — this controller only verifies the raw token and
+ * maps whatever outcome it gets to a response.
  */
 @Slf4j
 @RestController
@@ -44,7 +51,7 @@ public class AuthController {
 
   private final KeycloakTokenVerifier keycloakTokenVerifier;
   private final InternalTokenService internalTokenService;
-  private final com.ecofood.app.customer.security.CustomerIdentity customerIdentity;
+  private final AuthExchangeService authExchangeService;
 
   @PostMapping("/exchange")
   public ResponseEntity<?> exchange(@Valid @RequestBody ExchangeTokenRequest request) {
@@ -56,33 +63,18 @@ public class AuthController {
       return unauthorized();
     }
 
-    Object emailClaim = keycloakClaims.getClaims().get("email");
-    String email = emailClaim != null ? emailClaim.toString() : null;
-    if (email == null || email.isBlank()) {
-      log.warn("Rejecting exchange with 401: Keycloak token has no email claim");
-      return unauthorized();
-    }
-    com.ecofood.app.customer.security.CustomerIdentity.ExchangeIdentity customer;
-    try { customer = customerIdentity.guardExchange(keycloakClaims); }
-    catch (org.springframework.web.server.ResponseStatusException invalidCustomer) { return unauthorized(); }
-
-    // Resolve the tenant from the realm that actually issued this Keycloak
-    // token — NOT the user's "primary" tenant assignment — so a user
-    // assigned to multiple tenants gets a JWT scoped to the one they
-    // actually logged into. Lookups live in InternalTokenService, not here.
-    String realm = KeycloakTokenVerifier.extractRealm(keycloakClaims.getIssuer());
-
-    TokenPair tokenPair;
+    AuthExchangeService.ExchangeResult result;
     try {
-      tokenPair = customer == null ? internalTokenService.mintTokenPairForKeycloakLogin(email, realm)
-          : internalTokenService.mintTokenPair(customer.userId(), customer.tenantId());
+      result = authExchangeService.exchange(keycloakClaims);
+    } catch (ResponseStatusException invalidCustomer) {
+      return unauthorized();
     } catch (IllegalArgumentException e) {
       log.warn("Rejecting exchange with 401: {}", e.getMessage());
       return unauthorized();
     }
 
-    return ResponseEntity.ok(
-        new ExchangeTokenResponse(tokenPair.accessToken(), tokenPair.refreshToken(), keycloakClaims.getClaims()));
+    return ResponseEntity.ok(new ExchangeTokenResponse(
+        result.tokenPair().accessToken(), result.tokenPair().refreshToken(), result.keycloakClaims()));
   }
 
   @PostMapping("/refresh-token")

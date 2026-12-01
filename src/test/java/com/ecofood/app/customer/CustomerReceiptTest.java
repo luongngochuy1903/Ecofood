@@ -15,8 +15,11 @@ import com.ecofood.app.customer.service.CustomerServiceImpl;
 import com.ecofood.app.notification.config.NotificationSettings;
 import com.ecofood.app.notification.entity.Notification;
 import com.ecofood.app.submission.entity.Submission;
+import com.ecofood.app.submission.repository.SubmissionRepository;
 import com.ecofood.app.transaction.entity.Invoice;
 import com.ecofood.app.userACL.entity.UserCategory;
+import com.ecofood.app.userACL.entity.UserEntity;
+import com.ecofood.app.userACL.repository.UserRepository;
 import com.ecofood.core.dto.CustomerIdentityDtos;
 import com.ecofood.core.dto.CustomerReceiptDtos;
 import com.ecofood.core.security.AuthenticationContext;
@@ -36,8 +39,14 @@ class CustomerReceiptTest {
   MockedStatic<AuthenticationContext> authentication;
   @BeforeEach void setup() throws Exception {
     db = new AtomicCustomerMongo(); access = mock(CustomerAccess.class); identity = mock(CustomerIdentity.class);
-    var mail = new NotificationSettings("sender@example.org", true, 3, ""); handoff = new CustomerClaimHandoff(db.mongo, mail);
-    service = new CustomerReceiptServiceImpl(db.mongo, access, settings(), new CustomerReceiptTokens(settings()), identity, mail, handoff);
+    // Delegate into the same simulated Mongo as db.mongo (not a fixed
+    // captured object), matching the original mongo.findById behavior.
+    var users = mock(UserRepository.class);
+    when(users.findById(any(ObjectId.class))).thenAnswer(invocation -> Optional.ofNullable(db.mongo.findById(invocation.getArgument(0), UserEntity.class)));
+    var submissions = mock(SubmissionRepository.class);
+    when(submissions.findById(anyString())).thenAnswer(invocation -> Optional.ofNullable(db.mongo.findById(invocation.getArgument(0), Submission.class)));
+    var mail = new NotificationSettings("sender@example.org", true, 3, ""); handoff = new CustomerClaimHandoff(db.mongo, submissions, mail);
+    service = new CustomerReceiptServiceImpl(db.mongo, users, access, settings(), new CustomerReceiptTokens(settings()), identity, mail, handoff);
     when(access.current()).thenAnswer(ignored -> actors.get());
     when(identity.config(TENANT)).thenReturn(new CustomerIdentityDtos.LoginConfig(TENANT, "test", "test-public", true));
     var seller = user(SELLER); seller.setUserCategory(UserCategory.builder().userCategoryCode("PARTNER").build()); db.insert(seller); db.insert(invoice());

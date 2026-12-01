@@ -90,6 +90,7 @@ public class TenantServiceImpl implements TenantService {
   private final KeycloakTokenVerifier keycloakTokenVerifier;
   /** Tenant-directory-only Enterprise → Regional Enterprise reach (see its javadoc). */
   private final TenantDirectoryScope directoryScope;
+  private final com.ecofood.app.file.service.FileStorageService fileStorageService;
 
   @Value("${app.tenant.login-theme}")
   private String loginTheme;
@@ -443,7 +444,7 @@ public class TenantServiceImpl implements TenantService {
         .clientId(tenant.getClientId())
         .enterpriseId(tenant.getEnterpriseIdAsString())
         .domainUrl(tenant.getDomainUrl())
-        .logoUrl(tenant.getLogoUrl())
+        .logoUrl(fileStorageService.resolveUrl(tenant.getLogoUrl()))
         .tenantType(tenant.getTenantType())
         .partnerTypeCode(
             tenant.getPartnerType() != null ? PartnerTypeEnum.valueOf(tenant.getPartnerType().getPartnerTypeCode()) : null)

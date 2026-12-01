@@ -34,13 +34,14 @@ class ProductServiceImplTest {
   @Mock SequenceGeneratorService sequenceGeneratorService;
   @Mock CoreEnterpriseQueryClient enterpriseQueryClient;
   @Mock CoreUserQueryClient userQueryClient;
+  @Mock com.ecofood.app.file.service.FileStorageService fileStorageService;
   private ProductServiceImpl service;
   private ObjectId enterprise;
   @BeforeEach void init(){
     lenient().when(enterpriseQueryClient.getById(any())).thenReturn(
         EnterpriseResponse.builder().enterpriseId("e").enterpriseCompanyName("Test Enterprise").build());
     service=new ProductServiceImpl(products,versions,auth,new ProductValidation(),audit,reviews,propositions,sequenceGeneratorService,
-        new ProductProcessMapper(enterpriseQueryClient,userQueryClient));
+        new ProductProcessMapper(enterpriseQueryClient,userQueryClient,fileStorageService));
     enterprise=new ObjectId();
   }
   private void allow(){ when(auth.requireEnterprise()).thenReturn(enterprise); }

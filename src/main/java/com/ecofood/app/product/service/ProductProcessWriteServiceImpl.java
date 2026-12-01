@@ -30,7 +30,9 @@ public class ProductProcessWriteServiceImpl implements ProductProcessWriteServic
   public ProductProcessResponse save(String familyId, ProductFamilySaveRequest r) {
     if (familyId == null || !ObjectId.isValid(familyId)) bad("Invalid family id");
     if (r == null || r.name() == null || r.name().isBlank()) bad("Name is required");
-    if (r.imageUrl() != null && !r.imageUrl().isBlank()) {
+    // See ProductValidation.validateDefinition — an uploaded image's fileId
+    // is a bare ObjectId, not a URL, and is accepted as-is here too.
+    if (r.imageUrl() != null && !r.imageUrl().isBlank() && !ObjectId.isValid(r.imageUrl())) {
       try {
         var uri = java.net.URI.create(r.imageUrl());
         if (!("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))

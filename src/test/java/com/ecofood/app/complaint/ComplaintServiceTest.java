@@ -5,9 +5,11 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import com.ecofood.app.complaint.entity.Complaint;
+import com.ecofood.app.complaint.repository.ComplaintRepository;
 import com.ecofood.app.complaint.security.ComplaintAccess;
 import com.ecofood.app.complaint.service.ComplaintHandoff;
 import com.ecofood.app.complaint.service.ComplaintServiceImpl;
+import com.ecofood.app.submission.repository.SubmissionRepository;
 import com.ecofood.app.customer.security.CustomerAccess;
 import com.ecofood.app.notification.integration.NotificationDirectory;
 import com.ecofood.app.submission.entity.Submission;
@@ -21,15 +23,32 @@ import java.util.concurrent.*;
 import org.bson.Document;
 import org.junit.jupiter.api.*;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 class ComplaintServiceTest {
   static final String TENANT="111111111111111111111111", ECO="222222222222222222222222", USER="333333333333333333333333", ADMIN="444444444444444444444444", OTHER="555555555555555555555555";
   AtomicComplaintMongo db; CustomerAccess customers; CoreCustomerInvoiceClient invoices; ComplaintAccess admins; ComplaintHandoff handoff; ComplaintServiceImpl service;
+  ComplaintRepository complaints; SubmissionRepository submissions;
+  /**
+   * Delegates every repository lookup into the same simulated Mongo as
+   * `db.mongo` (rather than returning a fixed, captured object) because
+   * several tests mutate a Complaint/Submission's raw stored document
+   * mid-test (db.raw(...).put(...)) and expect the next lookup to see that
+   * mutation — exactly what the original mongo.findById/findOne calls did.
+   */
   @BeforeEach void setup() {
     db=new AtomicComplaintMongo(); customers=mock(CustomerAccess.class); invoices=mock(CoreCustomerInvoiceClient.class); admins=mock(ComplaintAccess.class);
-    handoff=new ComplaintHandoff(db.mongo); service=new ComplaintServiceImpl(db.mongo,customers,invoices,admins,handoff,mock(NotificationDirectory.class));
+    complaints=mock(ComplaintRepository.class);
+    when(complaints.findById(anyString())).thenAnswer(invocation -> Optional.ofNullable(db.mongo.findById(invocation.getArgument(0),Complaint.class)));
+    when(complaints.findByIdAndCustomerIdAndCustomerTenantId(anyString(),anyString(),anyString())).thenAnswer(invocation -> Optional.ofNullable(db.mongo.findOne(
+        Query.query(Criteria.where("_id").is(invocation.getArgument(0)).and("customerId").is(invocation.getArgument(1)).and("customerTenantId").is(invocation.getArgument(2))),
+        Complaint.class)));
+    submissions=mock(SubmissionRepository.class);
+    when(submissions.findById(anyString())).thenAnswer(invocation -> Optional.ofNullable(db.mongo.findById(invocation.getArgument(0),Submission.class)));
+    handoff=new ComplaintHandoff(db.mongo,submissions); service=new ComplaintServiceImpl(db.mongo,complaints,customers,invoices,admins,handoff,mock(NotificationDirectory.class));
     when(customers.current()).thenReturn(new CustomerAccess.Actor(USER,TENANT,null));
     when(admins.ecosystemTenant()).thenReturn(ECO);
     when(admins.current()).thenReturn(new ComplaintAccess.Actor(ADMIN,TENANT,List.of(ComplaintTypeEnum.TENANT),true,true));
@@ -312,7 +331,7 @@ class ComplaintServiceTest {
   }
   @Test void realUc021OwnershipGuardRejectsUnownedOtherOwnerAndCrossTenantInvoices() {
     var realInvoices=new CoreCustomerInvoiceClient(new com.ecofood.app.customer.service.CustomerServiceImpl(customers,db.mongo,mock(com.ecofood.core.client.CoreTenantQueryClient.class)));
-    var guarded=new ComplaintServiceImpl(db.mongo,customers,realInvoices,admins,handoff,mock(NotificationDirectory.class));
+    var guarded=new ComplaintServiceImpl(db.mongo,complaints,customers,realInvoices,admins,handoff,mock(NotificationDirectory.class));
     var i=new Invoice(); i.setId("invoice"); i.setTenantId(TENANT); db.insert(i);
     var request=input(ComplaintTypeEnum.TENANT);
     assertThrows(ResponseStatusException.class,()->guarded.create(request));

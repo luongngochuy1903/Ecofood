@@ -8,6 +8,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.ecofood.app.config.GlobalExceptionHandler;
 import com.ecofood.app.transaction.controller.TransactionController;
 import com.ecofood.app.transaction.entity.Invoice;
+import com.ecofood.app.transaction.exception.TransactionApiErrors;
+import com.ecofood.app.transaction.security.TransactionAccess;
 import com.ecofood.app.transaction.service.TransactionService;
 import com.ecofood.core.security.AuthenticationContext;
 import io.jsonwebtoken.Jwts;
@@ -22,8 +24,8 @@ class TransactionControllerTest {
   void usesTokenScopeToReadInvoiceListAndDetail() throws Exception {
     var service = mock(TransactionService.class);
     var mvc =
-        MockMvcBuilders.standaloneSetup(new TransactionController(service))
-            .setControllerAdvice(new GlobalExceptionHandler())
+        MockMvcBuilders.standaloneSetup(new TransactionController(service, new TransactionAccess()))
+            .setControllerAdvice(new GlobalExceptionHandler(), new TransactionApiErrors())
             .build();
     try (var auth = mockStatic(AuthenticationContext.class)) {
       auth.when(AuthenticationContext::getPermissions).thenReturn(List.of("TRANSACTION_READ"));
@@ -49,8 +51,8 @@ class TransactionControllerTest {
   void missingPermissionDeniesReads() throws Exception {
     var service = mock(TransactionService.class);
     var mvc =
-        MockMvcBuilders.standaloneSetup(new TransactionController(service))
-            .setControllerAdvice(new GlobalExceptionHandler())
+        MockMvcBuilders.standaloneSetup(new TransactionController(service, new TransactionAccess()))
+            .setControllerAdvice(new GlobalExceptionHandler(), new TransactionApiErrors())
             .build();
     try (var auth = mockStatic(AuthenticationContext.class)) {
       auth.when(AuthenticationContext::getPermissions).thenReturn(List.of());
@@ -64,8 +66,8 @@ class TransactionControllerTest {
   void invalidPaginationReturns400() throws Exception {
     var service = mock(TransactionService.class);
     var mvc =
-        MockMvcBuilders.standaloneSetup(new TransactionController(service))
-            .setControllerAdvice(new GlobalExceptionHandler())
+        MockMvcBuilders.standaloneSetup(new TransactionController(service, new TransactionAccess()))
+            .setControllerAdvice(new GlobalExceptionHandler(), new TransactionApiErrors())
             .build();
     mvc.perform(get("/api/v1/transactions").param("page", "invalid"))
         .andExpect(status().isBadRequest());

@@ -24,8 +24,10 @@ class ProductQueryServiceImplTest {
   private final ProductAuthorization auth = mock(ProductAuthorization.class);
   private final CoreEnterpriseQueryClient enterpriseQueryClient = mock(CoreEnterpriseQueryClient.class);
   private final CoreUserQueryClient userQueryClient = mock(CoreUserQueryClient.class);
+  private final com.ecofood.app.file.service.FileStorageService fileStorageService =
+      mock(com.ecofood.app.file.service.FileStorageService.class);
   private final ProductQueryServiceImpl service = new ProductQueryServiceImpl(products, versions, auth,
-      new ProductProcessMapper(enterpriseQueryClient, userQueryClient));
+      new ProductProcessMapper(enterpriseQueryClient, userQueryClient, fileStorageService));
   private final ObjectId owner = new ObjectId();
   {
     when(enterpriseQueryClient.getById(any())).thenReturn(

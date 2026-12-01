@@ -25,10 +25,14 @@ public class AuditLogRepository {
 
   public List<AuditLogEntity> list(String tenant, Filter f) {
     Query query = Query.query(Criteria.where("tenantId").is(tenant));
-    if (f.actorId() != null) query.addCriteria(Criteria.where("actorId").is(f.actorId()));
-    if (f.action() != null) query.addCriteria(Criteria.where("action").is(f.action()));
-    if (f.module() != null) query.addCriteria(Criteria.where("controller").is(f.module() + "Controller"));
-    if (f.outcome() != null) query.addCriteria(Criteria.where("outcome").is(f.outcome()));
+    if (f.actorId() != null)
+      query.addCriteria(Criteria.where("actorId").is(f.actorId()));
+    if (f.action() != null)
+      query.addCriteria(Criteria.where("action").is(f.action()));
+    if (f.module() != null)
+      query.addCriteria(Criteria.where("controller").is(f.module() + "Controller"));
+    if (f.outcome() != null)
+      query.addCriteria(Criteria.where("outcome").is(f.outcome()));
     if (f.from() != null || f.to() != null) {
       Criteria time = Criteria.where("timestamp");
       if (f.from() != null) time.gte(f.from());

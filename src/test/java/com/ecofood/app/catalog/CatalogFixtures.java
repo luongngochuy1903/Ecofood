@@ -3,6 +3,7 @@ package com.ecofood.app.catalog;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import com.ecofood.app.catalog.repository.ApiPublicationRepository;
 import com.ecofood.app.catalog.security.CatalogAccess;
 import com.ecofood.app.catalog.security.CatalogExternalAccess;
 import com.ecofood.app.catalog.service.CatalogData;
@@ -12,6 +13,10 @@ import com.ecofood.app.product.entity.ProductDefinition;
 import com.ecofood.app.product.entity.ProductDefinitionAttribute;
 import com.ecofood.app.product.entity.ProductEntity;
 import com.ecofood.app.product.entity.ProductProcessEntity;
+import com.ecofood.app.product.repository.ProductCostingAttributeRepository;
+import com.ecofood.app.product.repository.ProductDefinitionAttributeRepository;
+import com.ecofood.app.product.repository.ProductProcessRepository;
+import com.ecofood.app.product.repository.ProductRepository;
 import com.ecofood.app.proposition.entity.*;
 import com.ecofood.app.proposition.entity.Plan;
 import com.ecofood.app.proposition.entity.PropositionEntity;
@@ -32,6 +37,8 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.*;
 import org.bson.types.ObjectId;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
 
 final class CatalogFixtures {
   static final String A="111111111111111111111111", B="222222222222222222222222", C="333333333333333333333333", USER="444444444444444444444444",
@@ -43,6 +50,15 @@ final class CatalogFixtures {
   final CoreTenantQueryClient tenants=mock(CoreTenantQueryClient.class);
   final PropositionRepository propositions=mock(PropositionRepository.class);
   final PropositionParties parties=mock(PropositionParties.class);
+  final ProductRepository products=mock(ProductRepository.class);
+  final ProductProcessRepository productProcesses=mock(ProductProcessRepository.class);
+  final ProductDefinitionAttributeRepository productDefinitions=mock(ProductDefinitionAttributeRepository.class);
+  final ProductCostingAttributeRepository productCostings=mock(ProductCostingAttributeRepository.class);
+  // Delegates into the same simulated Mongo as `db.mongo` (rather than a
+  // static stub) because CatalogPublicationServiceImpl mutates ApiPublication
+  // through its full lifecycle (save/validate/publish/grant/revoke) and
+  // load() must see each mutation's result, not a stale snapshot.
+  final ApiPublicationRepository apiPublications=mock(ApiPublicationRepository.class);
   final CatalogAccess.Actor actor=new CatalogAccess.Actor(USER,tenant(A,PartnerTypeEnum.ECOSYSTEM_PARTNER),null,Set.of(CatalogAccess.READ,CatalogAccess.MANAGE,CatalogAccess.PUBLISH,CatalogAccess.GRANT));
   final PropositionEntity proposition;
   final CatalogData data;
@@ -60,7 +76,26 @@ final class CatalogFixtures {
     var product=new ProductEntity(); product.setId(new ObjectId(PRODUCT)); product.setEnterpriseId(new ObjectId(ENTERPRISE)); product.setLatestVersion(99); product.setLatestStatus(ProductStatusEnum.DRAFT); db.insert(product);
     var process=new ProductProcessEntity(); process.setId(new ObjectId(PROCESS)); process.setProductId(new ObjectId(PRODUCT)); process.setVersion(4); process.setRevision(2L); process.setStatus(ProductStatusEnum.APPROVED); process.setDefinition(new ProductDefinition("definition","Definition",List.of(new ObjectId(DEFINITION)))); db.insert(process);
     var definition=new ProductDefinitionAttribute(); definition.setId(new ObjectId(DEFINITION)); definition.setProductProcessId(process.getId()); definition.setProcessRevision(2L); definition.setProductName("Approved Food"); definition.setDescription("Public description"); definition.setCode("FOOD-4"); definition.setCategory("Food"); db.insert(definition);
-    data=new CatalogData(db.mongo,propositions,parties,tenants); publications=new CatalogPublicationServiceImpl(db.mongo,access,data); external=new CatalogExternalAccess(db.mongo,access,data);
+    // Delegate every repository lookup into the same simulated Mongo as
+    // `db.mongo` (rather than returning a fixed, captured object) because
+    // several tests mutate the raw stored document mid-test (see
+    // CatalogDataTest) and expect the next resolve() to see that mutation —
+    // exactly what CatalogData's original mongo.findById/findOne calls did.
+    when(products.findById(any())).thenAnswer(invocation ->
+        Optional.ofNullable(db.mongo.findById(invocation.getArgument(0), ProductEntity.class)));
+    when(productProcesses.findByProductIdAndVersion(any(),anyInt())).thenAnswer(invocation -> Optional.ofNullable(db.mongo.findOne(
+        Query.query(Criteria.where("product_identifier").is(invocation.getArgument(0)).and("version").is(invocation.getArgument(1))),
+        ProductProcessEntity.class)));
+    when(productDefinitions.findById(any())).thenAnswer(invocation ->
+        Optional.ofNullable(db.mongo.findById(invocation.getArgument(0), ProductDefinitionAttribute.class)));
+    when(productCostings.findById(any())).thenAnswer(invocation ->
+        Optional.ofNullable(db.mongo.findById(invocation.getArgument(0), com.ecofood.app.product.entity.ProductCostingAttribute.class)));
+    when(apiPublications.findByIdAndTenantId(anyString(),anyString())).thenAnswer(invocation -> Optional.ofNullable(db.mongo.findOne(
+        Query.query(Criteria.where("_id").is(invocation.getArgument(0)).and("tenantId").is(invocation.getArgument(1))),
+        com.ecofood.app.catalog.entity.ApiPublication.class)));
+    data=new CatalogData(products,productProcesses,productDefinitions,productCostings,propositions,parties,tenants);
+    publications=new CatalogPublicationServiceImpl(db.mongo,apiPublications,access,data);
+    external=new CatalogExternalAccess(db.mongo,access,data);
   }
   /**
    * A Plan is now a full Product-shaped clone: its own product_process +

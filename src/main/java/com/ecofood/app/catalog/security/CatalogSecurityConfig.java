@@ -11,13 +11,19 @@ import org.springframework.web.cors.CorsConfigurationSource;
 
 @Configuration
 public class CatalogSecurityConfig {
-  @Bean @Order(1)
-  SecurityFilterChain externalCatalogChain(HttpSecurity http,CatalogExternalAccess access,@org.springframework.beans.factory.annotation.Qualifier("corsConfigurationSource") CorsConfigurationSource corsConfigurationSource) throws Exception {
-    return http.securityMatcher("/api/external/v1/catalog/**").csrf(AbstractHttpConfigurer::disable)
-        .cors(cors->cors.configurationSource(corsConfigurationSource)).sessionManagement(s->s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-        .authorizeHttpRequests(a->a.anyRequest().hasAuthority("CATALOG_READ"))
-        .exceptionHandling(e->e.authenticationEntryPoint((request,response,error)->CatalogExternalFilter.error(response,401,"External Catalog authentication required"))
-            .accessDeniedHandler((request,response,error)->CatalogExternalFilter.error(response,403,"External Catalog access denied")))
-        .addFilterBefore(new CatalogExternalFilter(access),UsernamePasswordAuthenticationFilter.class).build();
+  @Bean
+  @Order(1)
+  SecurityFilterChain externalCatalogChain(HttpSecurity http, CatalogExternalAccess access,
+      @org.springframework.beans.factory.annotation.Qualifier("corsConfigurationSource") CorsConfigurationSource corsConfigurationSource) throws Exception {
+    return http.securityMatcher("/api/external/v1/catalog/**")
+        .csrf(AbstractHttpConfigurer::disable)
+        .cors(cors -> cors.configurationSource(corsConfigurationSource))
+        .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+        .authorizeHttpRequests(a -> a.anyRequest().hasAuthority("CATALOG_READ"))
+        .exceptionHandling(e -> e
+            .authenticationEntryPoint((request, response, error) -> CatalogExternalFilter.error(response, 401, "External Catalog authentication required"))
+            .accessDeniedHandler((request, response, error) -> CatalogExternalFilter.error(response, 403, "External Catalog access denied")))
+        .addFilterBefore(new CatalogExternalFilter(access), UsernamePasswordAuthenticationFilter.class)
+        .build();
   }
 }

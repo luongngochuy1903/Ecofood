@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.ecofood.app.auth.service.AuthExchangeService;
 import com.ecofood.app.auth.service.InternalTokenService;
 import com.ecofood.app.auth.service.InternalTokenService.TokenPair;
 import com.ecofood.app.auth.service.KeycloakTokenVerifier;
@@ -48,7 +49,8 @@ class AuthControllerTest {
 
   @BeforeEach
   void setUp() {
-    mockMvc = MockMvcBuilders.standaloneSetup(new AuthController(keycloakTokenVerifier, internalTokenService, customerIdentity)).build();
+    mockMvc = MockMvcBuilders.standaloneSetup(new AuthController(keycloakTokenVerifier, internalTokenService,
+        new AuthExchangeService(internalTokenService, customerIdentity))).build();
   }
 
   @AfterEach
