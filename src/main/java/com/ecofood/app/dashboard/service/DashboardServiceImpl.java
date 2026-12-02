@@ -7,6 +7,7 @@ import com.ecofood.core.dto.DashboardActor;
 import com.ecofood.core.dto.DashboardProposition;
 import com.ecofood.core.enums.AccessEntityTypeEnum;
 import com.ecofood.core.enums.DashboardPeriodEnum;
+import com.ecofood.core.enums.PartnerTypeEnum;
 import com.ecofood.core.service.DashboardQueryService;
 import java.time.LocalDate;
 import java.util.*;
@@ -20,7 +21,8 @@ public class DashboardServiceImpl implements DashboardQueryService {
   private final DashboardAccess access;
   private final DashboardData data;
   private final DashboardAggregation aggregation;
-  private record Context(Set<String> tenants, List<DashboardProposition> propositions) {}
+  /** propositionTarget: compare against the Proposition-level expected values instead of partner targets. */
+  private record Context(Set<String> tenants, List<DashboardProposition> propositions, boolean propositionTarget) {}
 
   private void validate(Selection s) {
     if (s.year() < 1970 || s.year() > 9999 || s.period() == null || s.currency() == null
@@ -37,11 +39,17 @@ public class DashboardServiceImpl implements DashboardQueryService {
   private Context context(Selection s) {
     validate(s);
     Map<String, DashboardActor> actors = new LinkedHashMap<>();
-    if (s.tenantIds() == null) access.scopedTenants(BUSINESS, s.tenantId()).forEach(a -> actors.put(a.tenant().id(), a));
+    boolean propositionTarget = false;
+    if (s.tenantIds() == null) {
+      var scope = access.scopedTenants(BUSINESS, s.tenantId());
+      scope.forEach(a -> actors.put(a.tenant().id(), a));
+      propositionTarget = enterpriseRoot(s.tenantId(), scope);
+    }
     else for (String id : s.tenantIds()) {
       var scope = access.scopedTenants(BUSINESS, id);
       if (scope.isEmpty()) throw DashboardAccess.denied();
       for (var actor : scope) actors.merge(actor.tenant().id(), actor, DashboardServiceImpl::mergeActor);
+      propositionTarget |= enterpriseRoot(id, scope);
     }
     // Authorize every selected Tenant before reading any Proposition data.
     Map<String, DashboardProposition> propositions = new LinkedHashMap<>();
@@ -53,7 +61,23 @@ public class DashboardServiceImpl implements DashboardQueryService {
         if (s.propositionId() == null || s.propositionId().equals(p.id())) propositions.merge(p.id(), p, DashboardServiceImpl::merge);
       }
     }
-    return new Context(Set.copyOf(tenants), List.copyOf(propositions.values()));
+    return new Context(Set.copyOf(tenants), List.copyOf(propositions.values()), propositionTarget);
+  }
+  /**
+   * Enterprise / Regional Enterprise (and the platform) are measured against the Proposition-level
+   * target; Brands and Ecosystem Partners against the target configured for them on the Proposition.
+   */
+  private boolean enterpriseRoot(String selected, List<DashboardActor> scope) {
+    PartnerTypeEnum type = null;
+    if (selected != null) type = scope.stream().filter(a -> selected.equals(a.tenant().id()))
+        .map(a -> a.tenant().partnerType()).filter(Objects::nonNull).findFirst().orElse(null);
+    if (type == null) {
+      // The selected tenant is absent from its own scope when its user has a rule only on child
+      // tenants (no rule on the selected tenant itself); its type still decides the target.
+      var root = selected == null ? access.current() : access.current(BUSINESS, selected);
+      if (root != null && root.tenant() != null) type = root.tenant().partnerType();
+    }
+    return type == PartnerTypeEnum.ENTERPRISE || type == PartnerTypeEnum.REGIONAL_ENTERPRISE || type == PartnerTypeEnum.ECO;
   }
   private static DashboardActor mergeActor(DashboardActor a, DashboardActor b) {
     Set<String> ids = null;
@@ -65,11 +89,12 @@ public class DashboardServiceImpl implements DashboardQueryService {
   private static DashboardProposition merge(DashboardProposition a, DashboardProposition b) {
     // Same Proposition may be returned for several Tenants. Legacy global rows must be counted once.
     var rows = java.util.stream.Stream.concat(a.actualMetrics().stream(), b.actualMetrics().stream()).distinct().toList();
-    return new DashboardProposition(a.id(), a.name(), a.currency(), rows);
+    var expected = java.util.stream.Stream.concat(a.expectedMetrics().stream(), b.expectedMetrics().stream()).distinct().toList();
+    return new DashboardProposition(a.id(), a.name(), a.currency(), rows, expected);
   }
   @Override public Summary summary(Selection s) {
     var context = context(s);
-    return aggregation.embedded(s, context.tenants(), context.propositions());
+    return aggregation.embedded(s, context.tenants(), context.propositions(), context.propositionTarget());
   }
   @Override public List<Summary> trends(Selection s) {
     var context = context(s);
@@ -77,7 +102,7 @@ public class DashboardServiceImpl implements DashboardQueryService {
     for (int q = 1; q <= (s.period() == DashboardPeriodEnum.YEARLY ? 1 : 4); q++) {
       var period = new Selection(s.tenantId(), s.propositionId(), s.currency(), s.year(), s.period(), null,
           s.period() == DashboardPeriodEnum.YEARLY ? null : q, false, s.tenantIds());
-      result.add(aggregation.embedded(period, context.tenants(), context.propositions()));
+      result.add(aggregation.embedded(period, context.tenants(), context.propositions(), context.propositionTarget()));
     }
     return result;
   }

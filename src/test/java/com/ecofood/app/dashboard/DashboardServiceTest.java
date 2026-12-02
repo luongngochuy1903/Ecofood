@@ -111,6 +111,32 @@ class DashboardServiceTest {
     assertEquals(List.of(B),result.propositions().get(0).tenantIds());
     verify(data).propositions(child); verifyNoMoreInteractions(data);
   }
+  @Test void regionalEnterpriseUsesPropositionTargetWhilePartnerUsesItsOwnTarget() {
+    var access = mock(DashboardAccess.class); var data = mock(DashboardData.class);
+    var regionalRef = new PropositionTenantReference(A,"Regional",ENTERPRISE,PartnerTypeEnum.REGIONAL_ENTERPRISE,TenantTypeEnum.STANDALONE,List.of(A,B),List.of(),false);
+    var regional = new DashboardActor(USER,regionalRef,Set.of(A),false,null);
+    var partner = new DashboardActor(USER,tenant(B,false),Set.of(B),false,null);
+    when(access.scopedTenants(AccessEntityTypeEnum.BUSINESS_DASHBOARD,A)).thenReturn(List.of(regional,partner));
+    when(access.scopedTenants(AccessEntityTypeEnum.BUSINESS_DASHBOARD,B)).thenReturn(List.of(partner));
+    // Proposition owned by the parent Enterprise: the Regional itself matches nothing, only its child partner does.
+    when(data.propositions(regional)).thenReturn(List.of());
+    var actual = new EconomicMetricsRequest(null,2026,bd("7"),bd("7"),null,bd("7"),4,bd("7"),B,"USD");
+    var general = new EconomicMetricsRequest(null,2026,bd("100"),bd("100"),null,bd("100"),4,bd("100"),null,"USD");
+    var own = new EconomicMetricsRequest(null,2026,bd("8"),bd("8"),null,bd("8"),4,bd("8"),B,"USD");
+    when(data.propositions(partner)).thenReturn(List.of(new DashboardProposition(PROP,"Prop","USD",List.of(actual),List.of(general,own))));
+    var service = new DashboardServiceImpl(access,data,new DashboardAggregation());
+    var byRegional = service.summary(new DashboardDtos.Selection(A,null,"USD",2026,DashboardPeriodEnum.QUARTERLY,null,4,false));
+    assertEquals(bd("100"),byRegional.metrics().get("revenue").expected());
+    var byPartner = service.summary(new DashboardDtos.Selection(B,null,"USD",2026,DashboardPeriodEnum.QUARTERLY,null,4,false));
+    assertEquals(bd("8"),byPartner.metrics().get("revenue").expected());
+    assertEquals(bd("8"),service.trends(new DashboardDtos.Selection(B,null,"USD",2026,DashboardPeriodEnum.QUARTERLY,null,4,false)).get(3).metrics().get("revenue").expected());
+    // Regional user with a rule only on its child partner: the Regional is not in its own scope.
+    when(access.scopedTenants(AccessEntityTypeEnum.BUSINESS_DASHBOARD,A)).thenReturn(List.of(partner));
+    when(access.current(AccessEntityTypeEnum.BUSINESS_DASHBOARD,A)).thenReturn(new DashboardActor(USER,regionalRef,Set.of(),false,Set.of()));
+    var childOnly = service.summary(new DashboardDtos.Selection(A,null,"USD",2026,DashboardPeriodEnum.QUARTERLY,null,4,false));
+    assertEquals(bd("100"),childOnly.metrics().get("revenue").expected());
+    assertEquals(bd("7"),childOnly.metrics().get("revenue").actual());
+  }
   @Test void monthlyIsRejected() {
     var access = mock(DashboardAccess.class);
     when(access.current(AccessEntityTypeEnum.BUSINESS_DASHBOARD,A)).thenReturn(actor(false));
