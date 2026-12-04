@@ -72,16 +72,7 @@ public class KeycloakAdminConfig {
     return keycloakAdminClient;
   }
 
-  /**
-   * The admin-client SDK already refreshes its cached access token
-   * automatically, but only lazily — on whichever admin API call happens to
-   * run right after it expired, making that one request pay for the refresh
-   * round trip. Forcing the refresh here, off the request path, keeps the
-   * cached token fresh so real onboarding/user-management calls never hit
-   * that latency spike. Interval must stay comfortably below the master
-   * realm's admin client access-token lifespan.
-   */
-  @Scheduled(fixedRateString = "${keycloak.admin.token-refresh-interval-ms:60000}")
+  @Scheduled(fixedRateString = "${keycloak.admin.token-refresh-interval-ms}")
   public void keepAdminTokenFresh() {
     try {
       keycloakAdminClient.tokenManager().refreshToken();
