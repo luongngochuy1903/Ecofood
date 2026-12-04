@@ -6,13 +6,17 @@ import static com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKN
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import java.util.concurrent.TimeUnit;
 import org.jboss.resteasy.client.jaxrs.internal.ResteasyClientBuilderImpl;
 import org.jboss.resteasy.plugins.providers.jackson.ResteasyJackson2Provider;
 import org.keycloak.admin.client.Keycloak;
 import org.keycloak.admin.client.KeycloakBuilder;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.annotation.Scheduled;
 
 /**
  * Admin-level Keycloak client used by tenant/user onboarding to create
@@ -27,6 +31,8 @@ import org.springframework.context.annotation.Configuration;
  */
 @Configuration
 public class KeycloakAdminConfig {
+
+  private static final Logger log = LoggerFactory.getLogger(KeycloakAdminConfig.class);
 
   @Value("${keycloak.admin.server-url}")
   private String serverUrl;
@@ -43,18 +49,36 @@ public class KeycloakAdminConfig {
   @Value("${keycloak.admin.password}")
   private String password;
 
+  private Keycloak keycloakAdminClient;
+
   @Bean
   public Keycloak keycloakAdminClient() {
-    return KeycloakBuilder.builder()
-        .serverUrl(serverUrl)
-        .realm(realm)
-        .clientId(clientId)
-        .grantType("password")
-        .username(username)
-        .password(password)
-        .resteasyClient(
-            new ResteasyClientBuilderImpl().register(new CustomRestEasyJackson2Provider(), 1000).build())
-        .build();
+    keycloakAdminClient =
+        KeycloakBuilder.builder()
+            .serverUrl(serverUrl)
+            .realm(realm)
+            .clientId(clientId)
+            .grantType("password")
+            .username(username)
+            .password(password)
+            .resteasyClient(
+                new ResteasyClientBuilderImpl()
+                    .connectTimeout(10, TimeUnit.SECONDS)
+                    .readTimeout(75, TimeUnit.SECONDS)
+                    .connectionPoolSize(20)
+                    .register(new CustomRestEasyJackson2Provider(), 1000)
+                    .build())
+            .build();
+    return keycloakAdminClient;
+  }
+
+  @Scheduled(fixedRateString = "${keycloak.admin.token-refresh-interval-ms}")
+  public void keepAdminTokenFresh() {
+    try {
+      keycloakAdminClient.tokenManager().refreshToken();
+    } catch (Exception e) {
+      log.warn("Failed to proactively refresh Keycloak admin token", e);
+    }
   }
 
   public static class CustomRestEasyJackson2Provider extends ResteasyJackson2Provider {
