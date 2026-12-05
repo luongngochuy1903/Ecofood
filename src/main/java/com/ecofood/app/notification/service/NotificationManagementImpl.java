@@ -131,7 +131,7 @@ public class NotificationManagementImpl implements NotificationManagementService
     return result;
   }
   private void attachComplaintReferences(List<Notification> notifications,String tenant) {
-    var ids=notifications.stream().filter(n->Set.of("COMPLAINT_CREATED","COMPLAINT_RESOLVED").contains(Objects.toString(n.getType(),"")))
+    var ids=notifications.stream().filter(n->ComplaintEmailRenderer.supports(n.getType()))
         .map(Notification::getSubmissionId).filter(Objects::nonNull).distinct().toList();
     if(ids.isEmpty()) return;
     var events=mongo.find(Query.query(Criteria.where("_id").in(ids).and(TENANT_ID).is(tenant).and("sourceType").is("COMPLAINT")),Submission.class);

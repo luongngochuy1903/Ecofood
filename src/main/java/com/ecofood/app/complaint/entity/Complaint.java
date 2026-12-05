@@ -24,6 +24,7 @@ public class Complaint implements ComplaintView {
   private long revision;
   @com.fasterxml.jackson.annotation.JsonIgnore private String adminOwnerId;
   @com.fasterxml.jackson.annotation.JsonIgnore private Integer customerComplaintSlot;
+  @com.fasterxml.jackson.annotation.JsonIgnore private List<String> customerReadEventIds;
   private ComplaintDtos.Queue queue;
   private List<ComplaintDtos.ComplaintEvent> events;
   @com.fasterxml.jackson.annotation.JsonIgnore private List<Handoff> handoffs;

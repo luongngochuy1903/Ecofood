@@ -59,7 +59,7 @@ class ComplaintNotificationTest {
     var submissions=mock(SubmissionRepository.class);
     when(submissions.findById(anyString())).thenAnswer(invocation -> Optional.ofNullable(db.mongo.findById(invocation.getArgument(0),Submission.class)));
     adapter=new ComplaintNotification(db.mongo,complaints,submissions,directory,access); var recipients=new NotificationRecipients(directory,settings); recipients.setAudiences(List.of(adapter));
-    processor=new NotificationProcessor(db.mongo,List.of(adapter.complaintCreatedSource(),adapter.complaintResolvedSource()),recipients,new NotificationTemplate(),settings,new com.ecofood.app.notification.service.ComplaintEmailRenderer(new com.ecofood.app.notification.service.ComplaintEmailBranding(db.mongo,"https"),directory));
+    processor=new NotificationProcessor(db.mongo,List.of(adapter.complaintCreatedSource(),adapter.complaintResolvedSource(),adapter.complaintAcceptedSource(),adapter.complaintRespondedSource()),recipients,new NotificationTemplate(),settings,new com.ecofood.app.notification.service.ComplaintEmailRenderer(new com.ecofood.app.notification.service.ComplaintEmailBranding(db.mongo,"https"),directory));
     sender=mock(NotificationEmailSender.class); delivery=new NotificationDelivery(db.mongo,sender,recipients,settings);
     c=new Complaint(); c.setId("complaint"); c.setCustomerId(USER); c.setCustomerTenantId(TENANT); c.setTenantId(TENANT); c.setComplaintType(ComplaintTypeEnum.TENANT);
     c.setQueue(new ComplaintDtos.Queue(TENANT,"TENANT_ADMIN")); c.setSubject("Subject"); c.setDescription("Service was unavailable"); c.setInvoiceId("invoice-123"); c.setStatus(ComplaintStatusEnum.SUBMITTED);
@@ -141,6 +141,19 @@ class ComplaintNotificationTest {
     assertTrue(n.getContent().contains("Resolved safely")); assertFalse(n.getContent().contains("Submission ID"));
     verify(db.mongo,never()).find(any(Query.class),eq(NotificationRule.class));
     db.raw(CustomerUser.class,new ObjectId(USER)).put("email","changed@example.org"); assertFalse(adapter.stillAllowed(n));
+  }
+  @Test void acceptanceEmailsVerifiedReporterWithoutInternalHandlerIds() {
+    var reporter=new CustomerUser(); reporter.setId(new ObjectId(USER)); reporter.setEmail("customer@example.org"); reporter.setExternalLoginId("kc-user"); reporter.setCustomerEmailVerifiedAt(Instant.now());
+    reporter.setCustomerVerifiedEmailHash(ComplaintServiceImpl.hash(reporter.getEmail())); reporter.setUserCategory(UserCategory.builder().userCategoryCode("CUSTOMER").build());
+    reporter.setPartyRelationships(List.of(PartyToPartyRelationship.builder().toPartyId(new ObjectId(TENANT)).relationshipTypeCode("TENANT").build())); db.insert(reporter);
+    var event=ComplaintServiceImpl.actionSubmission(c,"COMPLAINT_ACCEPTED","audit-1",c.getCreatedAt());
+    c.setStatus(ComplaintStatusEnum.IN_PROGRESS); c.setHandoffs(List.of(new Complaint.Handoff(event,false)));
+    c.setEvents(List.of(new ComplaintDtos.ComplaintEvent("audit-1",c.getId(),ADMIN,"ACCEPTED",ComplaintStatusEnum.SUBMITTED,ComplaintStatusEnum.IN_PROGRESS,c.getCreatedAt(),"Assignee: UNASSIGNED -> "+ADMIN+"\nWe are on it")));
+    db.insert(c); db.insert(event);
+    processor.poll(); delivery.poll();
+    var n=db.find(new Query(),Notification.class).get(0);
+    assertEquals("customer@example.org",n.getSendTo()); assertEquals("SENT",n.getStatus());
+    assertTrue(n.getContent().contains("We are on it")); assertFalse(n.getContent().contains("Assignee")); assertFalse(n.getContent().contains(ADMIN));
   }
   @Test void wrongTenantRecipientAndForgedEventCannotLeakComplaint() {
     var event=persist("COMPLAINT_CREATED"); var r=rule(event.event());

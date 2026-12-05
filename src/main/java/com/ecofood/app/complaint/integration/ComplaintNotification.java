@@ -11,6 +11,7 @@ import com.ecofood.app.notification.entity.NotificationRule;
 import com.ecofood.app.notification.integration.NotificationAudience;
 import com.ecofood.app.notification.integration.NotificationDirectory;
 import com.ecofood.app.notification.integration.NotificationEventSource;
+import com.ecofood.app.notification.service.ComplaintEmailRenderer;
 import com.ecofood.app.notification.service.NotificationRecipients;
 import com.ecofood.app.submission.entity.Submission;
 import com.ecofood.app.submission.repository.SubmissionRepository;
@@ -19,6 +20,7 @@ import com.ecofood.core.enums.ComplaintTypeEnum;
 import java.security.*;
 import java.util.*;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.bson.types.ObjectId;
 import org.springframework.context.annotation.*;
 import org.springframework.data.mongodb.core.MongoTemplate;
@@ -26,11 +28,16 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 /** Complaint-specific audience, reused by generation and by SMTP delivery revalidation. */
+@Slf4j
 @Configuration
 @RequiredArgsConstructor
 public class ComplaintNotification implements NotificationAudience {
   private static final String COMPLAINT_CREATED = "COMPLAINT_CREATED";
   private static final String COMPLAINT_RESOLVED = "COMPLAINT_RESOLVED";
+  private static final String COMPLAINT_ACCEPTED = "COMPLAINT_ACCEPTED";
+  private static final String COMPLAINT_RESPONDED = "COMPLAINT_RESPONDED";
+  private static final String COMPLAINT_INFO_REQUESTED = "COMPLAINT_INFO_REQUESTED";
+  private static final String COMPLAINT_RESUMED = "COMPLAINT_RESUMED";
   private final MongoTemplate mongo;
   private final ComplaintRepository complaints;
   private final SubmissionRepository submissions;
@@ -47,9 +54,29 @@ public class ComplaintNotification implements NotificationAudience {
     return source(COMPLAINT_RESOLVED);
   }
 
+  @Bean
+  public NotificationEventSource complaintAcceptedSource() {
+    return source(COMPLAINT_ACCEPTED);
+  }
+
+  @Bean
+  public NotificationEventSource complaintRespondedSource() {
+    return source(COMPLAINT_RESPONDED);
+  }
+
+  @Bean
+  public NotificationEventSource complaintInfoRequestedSource() {
+    return source(COMPLAINT_INFO_REQUESTED);
+  }
+
+  @Bean
+  public NotificationEventSource complaintResumedSource() {
+    return source(COMPLAINT_RESUMED);
+  }
+
   @Override
   public boolean supports(String event) {
-    return COMPLAINT_CREATED.equals(event) || COMPLAINT_RESOLVED.equals(event);
+    return ComplaintEmailRenderer.supports(event);
   }
 
   private NotificationEventSource source(String type) {
@@ -67,7 +94,7 @@ public class ComplaintNotification implements NotificationAudience {
         values.put("complaintId", c.getId());
         values.put("complaintSubject", c.getSubject());
         values.put("complaintType", c.getComplaintType().name());
-        values.put("complaintStatus", type.equals(COMPLAINT_CREATED) ? "SUBMITTED" : "RESOLVED");
+        values.put("complaintStatus", type.equals(COMPLAINT_CREATED) ? "SUBMITTED" : type.equals(COMPLAINT_RESOLVED) ? "RESOLVED" : "IN_PROGRESS");
         values.put("complaintDescription", c.getDescription());
         if (c.getCustomerTenantId() != null) {
           values.put("customerTenantId", c.getCustomerTenantId());
@@ -87,6 +114,15 @@ public class ComplaintNotification implements NotificationAudience {
         }
         if (type.equals(COMPLAINT_RESOLVED)) {
           c.getEvents().stream().filter(e -> "RESOLVED".equals(e.eventType())).findFirst().ifPresent(e -> values.put("resolution", e.note()));
+        }
+        if (!type.equals(COMPLAINT_CREATED) && !type.equals(COMPLAINT_RESOLVED)) {
+          var action = c.getEvents().stream()
+              .filter(e -> event.id().equals(ComplaintServiceImpl.actionSubmissionId(c.getId(), type, e.id())))
+              .findFirst()
+              .orElseThrow(() -> new IllegalStateException("INVALID_EVENT_SOURCE"));
+          values.put("complaintStatus", action.newStatus().name());
+          // The audit note of an acceptance starts with internal handler ids; never email those.
+          values.put("response", action.note().replaceFirst("^Assignee: [^\\n]*\\n", ""));
         }
         return new Context(null, true, Map.copyOf(values));
       }
@@ -154,7 +190,7 @@ public class ComplaintNotification implements NotificationAudience {
     if (!Objects.equals(rule.getTenantId(), event.tenantId()) || !Objects.equals(rule.getEventType(), event.event())) {
       return List.of();
     }
-    if (COMPLAINT_RESOLVED.equals(event.event())) {
+    if (!COMPLAINT_CREATED.equals(event.event())) {
       var u = verifiedReporter(c);
       return u == null ? List.of() : List.of(new NotificationRecipients.Recipient(canonical(u.getEmail()), u.getIdAsString()));
     }
@@ -175,13 +211,17 @@ public class ComplaintNotification implements NotificationAudience {
       var event = submissions.findById(notification.getSubmissionId()).orElse(null);
       var c = require(event);
       if (!Objects.equals(event.tenantId(), notification.getTenantId()) || !Objects.equals(event.event(), notification.getType())) {
-        return false;
+        return rejected(notification, "submission tenant or type differs");
       }
-      if (COMPLAINT_RESOLVED.equals(event.event())) {
+      if (!COMPLAINT_CREATED.equals(event.event())) {
         var reporter = verifiedReporter(c);
-        return reporter != null
-            && reporter.getIdAsString().equals(notification.getRecipientUserId())
-            && canonical(reporter.getEmail()).equals(notification.getSendTo());
+        if (reporter == null) {
+          return rejected(notification, "reporter is not a verified customer of this tenant");
+        }
+        if (!reporter.getIdAsString().equals(notification.getRecipientUserId())) {
+          return rejected(notification, "recipient is not the reporter");
+        }
+        return canonical(reporter.getEmail()).equals(notification.getSendTo()) || rejected(notification, "reporter email changed");
       }
       if (notification.getRecipientUserId() == null || !access.eligible(notification.getRecipientUserId(), event.tenantId(), c.getComplaintType())) {
         return false;
@@ -189,8 +229,14 @@ public class ComplaintNotification implements NotificationAudience {
       var user = directory.user(notification.getRecipientUserId(), event.tenantId());
       return user != null && NotificationSettings.validEmail(user.getEmail()) && canonical(user.getEmail()).equals(notification.getSendTo());
     } catch (RuntimeException invalid) {
+      log.warn("Complaint recipient check failed id={}", notification.getId(), invalid);
       return false;
     }
+  }
+
+  private static boolean rejected(Notification notification, String reason) {
+    log.warn("Complaint recipient rejected id={} type={}: {}", notification.getId(), notification.getType(), reason);
+    return false;
   }
 
   private CustomerUser verifiedReporter(Complaint c) {

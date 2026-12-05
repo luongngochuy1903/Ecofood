@@ -66,8 +66,20 @@ class ComplaintEmailRendererTest {
     String plain=EmailHtml.plainText(html); assertTrue(plain.contains("Xin chào & cảm ơn"));
     assertTrue(plain.contains("<script>alert('x')</script>")); assertTrue(plain.contains("https://customer.example.org/customer/complaints"));
   }
+  @Test void everyAdminActionHasACustomerTemplateCarryingThatResponse() {
+    values.put("response","Please send a photo"); values.put("complaintStatus","WAITING_REPORTER");
+    values.put("complaintDescription","ADMIN_ONLY_DESCRIPTION");
+    for(String type:List.of("COMPLAINT_ACCEPTED","COMPLAINT_RESPONDED","COMPLAINT_INFO_REQUESTED","COMPLAINT_RESUMED")) {
+      var email=render(type);
+      assertTrue(email.html().contains("Please send a photo")); assertTrue(email.html().contains("Updated At"));
+      assertTrue(email.html().contains("/customer/complaints?complaintId=CMP-1"));
+      assertFalse(email.html().contains("ADMIN_ONLY_DESCRIPTION")); assertFalse(email.html().contains("{{"));
+      assertTrue(EmailHtml.supported(type,email.html()));
+    }
+    assertEquals("[EcoFood] We Need More Information – CMP-1",render("COMPLAINT_INFO_REQUESTED").subject());
+  }
   @Test void unsupportedLifecycleTemplatesDoNotBecomeNotificationEvents() {
-    for(String type:List.of("COMPLAINT_CONFIRMATION","COMPLAINT_ACKNOWLEDGED","COMPLAINT_ASSIGNED","COMPLAINT_RESPONDED","COMPLAINT_INFORMATION_REQUESTED","COMPLAINT_FOLLOW_UP","COMPLAINT_CLOSED")) {
+    for(String type:List.of("COMPLAINT_CONFIRMATION","COMPLAINT_ACKNOWLEDGED","COMPLAINT_ASSIGNED","COMPLAINT_INFORMATION_REQUESTED","COMPLAINT_FOLLOW_UP","COMPLAINT_CLOSED")) {
       assertFalse(ComplaintEmailRenderer.supports(type)); assertThrows(IllegalArgumentException.class,()->render(type));
     }
   }
