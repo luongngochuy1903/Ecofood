@@ -75,7 +75,7 @@ public class KeycloakAdminConfig {
   @Scheduled(fixedRateString = "${keycloak.admin.token-refresh-interval-ms}")
   public void keepAdminTokenFresh() {
     try {
-      keycloakAdminClient.tokenManager().refreshToken();
+      keycloakAdminClient.tokenManager().getAccessToken();
     } catch (Exception e) {
       log.warn("Failed to proactively refresh Keycloak admin token", e);
     }

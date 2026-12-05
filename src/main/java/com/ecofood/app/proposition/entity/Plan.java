@@ -6,6 +6,7 @@ import com.ecofood.core.enums.ProductTypeEnum;
 import java.time.Instant;
 import java.util.List;
 import lombok.*;
+import org.bson.types.ObjectId;
 
 /**
  * A Plan's own id doubles as the family id of a cloned Product-shaped
@@ -30,12 +31,17 @@ public class Plan extends BaseEntity {
     private ProductTypeEnum type = ProductTypeEnum.PLAN;
     private int version;
     /**
-     * Which approved version of the Proposition's Product this Plan is
-     * bound to — independently of its siblings and of the Proposition
-     * itself, which no longer carries any product version at all. A future
-     * change to this specific Product version (rejection, a newer version
-     * taking over APPROVED) only affects Plans bound to it, not the whole
-     * Proposition.
+     * Which of the Proposition's Products (see PropositionEntity.productIds)
+     * this Plan was cloned from — independently of its siblings, which may
+     * each be cloned from a different Product in that same list.
+     */
+    private ObjectId productId;
+    /**
+     * Which approved version of {@link #productId} this Plan is bound to —
+     * independently of its siblings and of the Proposition itself, which no
+     * longer carries any product version at all. A future change to this
+     * specific Product version (rejection, a newer version taking over
+     * APPROVED) only affects Plans bound to it, not the whole Proposition.
      */
     private Integer productVersion;
     private String code;

@@ -51,6 +51,12 @@ class DataAccessRuleRegionalScopeTest {
     when(tenants.propositionReferences()).thenReturn(List.of(parent,child,directBrand,regionalBrand,outside));
     when(tenants.getScopedTenantIds(root)).thenReturn(List.of(root,brand)); // Generic directory remains MT-only.
     when(enterprises.dashboardChildEnterpriseIds(enterprise)).thenReturn(List.of(regionalEnterprise));
+    when(enterprises.dashboardChildEnterpriseIds(anyCollection())).thenAnswer(invocation -> {
+      Collection<String> ids = invocation.getArgument(0);
+      Map<String, List<String>> result = new LinkedHashMap<>();
+      for (String id : ids) result.put(id, enterprises.dashboardChildEnterpriseIds(id));
+      return result;
+    });
   }
   @AfterEach void close() { auth.close(); }
 

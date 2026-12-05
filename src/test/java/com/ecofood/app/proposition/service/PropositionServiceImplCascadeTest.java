@@ -92,11 +92,12 @@ class PropositionServiceImplCascadeTest {
   }
 
   private PropositionEntity proposition(String name, ObjectId productId, Plan... plans) {
+    for (Plan plan : plans) plan.setProductId(productId);
     PropositionEntity p =
         PropositionEntity.builder()
             .enterpriseId(new ObjectId())
             .owningTenantId(new ObjectId())
-            .productId(productId)
+            .productIds(List.of(productId))
             .enterpriseName("Enterprise")
             .definition(
                 name == null
@@ -135,7 +136,7 @@ class PropositionServiceImplCascadeTest {
     Plan noContent = plan(PlanStatusEnum.PENDING_REVIEW, 2, false);
     PropositionEntity prop2 = proposition(null, productId, noContent);
 
-    when(repository.findByProductIdAndDeletedFalse(productId)).thenReturn(List.of(prop1, prop2));
+    when(repository.findByProductIdsContainingAndDeletedFalse(productId)).thenReturn(List.of(prop1, prop2));
     when(productProcesses.get(wanted.getIdAsString())).thenReturn(contentNamed("Milk Combo"));
     when(productProcesses.get(noContent.getIdAsString()))
         .thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "Plan content not found"));
@@ -177,7 +178,7 @@ class PropositionServiceImplCascadeTest {
     Plan deletedPlan = plan(PlanStatusEnum.APPROVED, 2, true);
     PropositionEntity prop =
         proposition("Prop A", productId, toDemote, wrongVersion, notApproved, deletedPlan);
-    when(repository.findByProductIdAndDeletedFalse(productId)).thenReturn(List.of(prop));
+    when(repository.findByProductIdsContainingAndDeletedFalse(productId)).thenReturn(List.of(prop));
 
     service.demoteApprovedPlans(productId.toHexString(), 2);
 
@@ -200,7 +201,7 @@ class PropositionServiceImplCascadeTest {
   void demoteApprovedPlansDoesNothingWhenNoPlanMatches() {
     Plan untouched = plan(PlanStatusEnum.APPROVED, 1, false);
     PropositionEntity prop = proposition("Prop A", productId, untouched);
-    when(repository.findByProductIdAndDeletedFalse(productId)).thenReturn(List.of(prop));
+    when(repository.findByProductIdsContainingAndDeletedFalse(productId)).thenReturn(List.of(prop));
 
     service.demoteApprovedPlans(productId.toHexString(), 2);
 
@@ -218,7 +219,7 @@ class PropositionServiceImplCascadeTest {
     Plan alreadyApproved = plan(PlanStatusEnum.APPROVED, 2, false);
     PropositionEntity prop =
         proposition("Prop A", productId, requested, notRequested, wrongVersion, alreadyApproved);
-    when(repository.findByProductIdAndDeletedFalse(productId)).thenReturn(List.of(prop));
+    when(repository.findByProductIdsContainingAndDeletedFalse(productId)).thenReturn(List.of(prop));
 
     service.approvePlans(
         productId.toHexString(),

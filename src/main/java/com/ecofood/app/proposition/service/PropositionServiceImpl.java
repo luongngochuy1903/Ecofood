@@ -38,22 +38,26 @@ public class PropositionServiceImpl implements PropositionService {
         var actor = access.enterprise();
         validation.bean(r);
         // The Proposition itself no longer pins any Product version or
-        // ProductProcess — it only needs the Product to exist and belong to
-        // the actor's Enterprise. Each Plan independently picks and is
-        // bound to its own approved version when added (see newPlan), so a
-        // future change to one Product version only affects the Plans
-        // bound to it, never the Proposition as a whole.
-        var product = products.getById(r.productId());
-        if (!actor.tenant().enterpriseId().equals(product.enterpriseId()))
-            throw PropositionAccess.error(HttpStatus.NOT_FOUND, "Product not found");
+        // ProductProcess — it only needs each chosen Product to exist and
+        // belong to the actor's Enterprise. Each Plan independently picks
+        // one of these Products and is bound to its own approved version
+        // when added (see newPlan), so a future change to one Product
+        // version only affects the Plans bound to it, never the
+        // Proposition as a whole.
+        var distinctIds = List.copyOf(new LinkedHashSet<>(r.productIds()));
+        var resolved = distinctIds.stream().map(products::getById).toList();
+        var first = resolved.get(0);
+        for (var product : resolved)
+            if (!actor.tenant().enterpriseId().equals(product.enterpriseId()))
+                throw PropositionAccess.error(HttpStatus.NOT_FOUND, "Product not found");
         var p =
                 PropositionEntity.builder()
-                        .enterpriseId(validation.id(product.enterpriseId()))
+                        .enterpriseId(validation.id(first.enterpriseId()))
                         .owningTenantId(validation.id(actor.tenant().id()))
-                        .productId(validation.id(product.id()))
+                        .productIds(resolved.stream().map(product -> validation.id(product.id())).toList())
                         .enterpriseName(
                                 enterprises
-                                        .getById(product.enterpriseId())
+                                        .getById(first.enterpriseId())
                                         .getEnterpriseCompanyName())
                         .build();
         p.setId(new ObjectId());
@@ -90,6 +94,26 @@ public class PropositionServiceImpl implements PropositionService {
                         productProcesses.get(plan.getIdAsString()));
         change(p, null, "UPDATE", null);
         save(p);
+        return mapper.response(p, actor);
+    }
+
+    @Override
+    public PropositionResponse addProduct(String id, PropositionAddProductRequest r) {
+        var actor = access.enterprise();
+        var p = load(id);
+        access.owner(actor, p);
+        validation.bean(r);
+        var product = products.getById(r.productId());
+        if (!actor.tenant().enterpriseId().equals(product.enterpriseId()))
+            throw PropositionAccess.error(HttpStatus.NOT_FOUND, "Product not found");
+        var productId = validation.id(product.id());
+        if (!p.getProductIds().contains(productId)) {
+            var ids = new ArrayList<>(p.getProductIds());
+            ids.add(productId);
+            p.setProductIds(List.copyOf(ids));
+            change(p, null, "ADD_PRODUCT", null);
+            save(p);
+        }
         return mapper.response(p, actor);
     }
 
@@ -132,7 +156,7 @@ public class PropositionServiceImpl implements PropositionService {
         parties.validate(p);
         validation.planCosting(
                 r.costing(), PropositionValidation.legacyIngredient(storedContent(old)));
-        var next = updatedPlan(old, r);
+        var next = updatedPlan(p, old, r);
         validation.plan(
                 p,
                 next,
@@ -222,10 +246,12 @@ public class PropositionServiceImpl implements PropositionService {
     @Override
     public List<PendingPlanApprovalResponse> pendingPlanApprovals(String productId, int version) {
         if (productId == null || !ObjectId.isValid(productId)) return List.of();
+        var id = new ObjectId(productId);
         var results = new ArrayList<PendingPlanApprovalResponse>();
-        for (var p : repository.findByProductIdAndDeletedFalse(new ObjectId(productId))) {
+        for (var p : repository.findByProductIdsContainingAndDeletedFalse(id)) {
             for (var plan : p.getPlans()) {
                 if (Boolean.TRUE.equals(plan.getDeleted())) continue;
+                if (!id.equals(plan.getProductId())) continue;
                 if (!Objects.equals(plan.getProductVersion(), version)) continue;
                 if (plan.getStatus() != PlanStatusEnum.PENDING_REVIEW) continue;
                 results.add(
@@ -253,10 +279,12 @@ public class PropositionServiceImpl implements PropositionService {
     @Override
     public void demoteApprovedPlans(String productId, int version) {
         if (productId == null || !ObjectId.isValid(productId)) return;
-        for (var p : repository.findByProductIdAndDeletedFalse(new ObjectId(productId))) {
+        var id = new ObjectId(productId);
+        for (var p : repository.findByProductIdsContainingAndDeletedFalse(id)) {
             boolean changed = false;
             for (var plan : p.getPlans()) {
                 if (Boolean.TRUE.equals(plan.getDeleted())) continue;
+                if (!id.equals(plan.getProductId())) continue;
                 if (!Objects.equals(plan.getProductVersion(), version)) continue;
                 if (plan.getStatus() != PlanStatusEnum.APPROVED) continue;
                 plan.setStatus(PlanStatusEnum.PENDING_REVIEW);
@@ -279,13 +307,15 @@ public class PropositionServiceImpl implements PropositionService {
     @Override
     public void approvePlans(String productId, int version, List<String> planIds) {
         if (productId == null || !ObjectId.isValid(productId) || planIds == null || planIds.isEmpty()) return;
+        var id = new ObjectId(productId);
         var wanted = new HashSet<>(planIds);
         var actor = AuthenticationContext.getUserId().toHexString();
-        for (var p : repository.findByProductIdAndDeletedFalse(new ObjectId(productId))) {
+        for (var p : repository.findByProductIdsContainingAndDeletedFalse(id)) {
             boolean changed = false;
             for (var plan : p.getPlans()) {
                 if (!wanted.contains(plan.getIdAsString())) continue;
                 if (Boolean.TRUE.equals(plan.getDeleted())) continue;
+                if (!id.equals(plan.getProductId())) continue;
                 if (!Objects.equals(plan.getProductVersion(), version)) continue;
                 if (plan.getStatus() != PlanStatusEnum.PENDING_REVIEW) continue;
                 plan.setStatus(PlanStatusEnum.APPROVED);
@@ -448,6 +478,7 @@ public class PropositionServiceImpl implements PropositionService {
         var next =
                 Plan.builder()
                         .version(old.getVersion() + 1)
+                        .productId(old.getProductId())
                         .productVersion(old.getProductVersion())
                         .code(old.getCode())
                         .regionIds(old.getRegionIds())
@@ -523,8 +554,17 @@ public class PropositionServiceImpl implements PropositionService {
      * PlanSaleAccess.requireApprovedProductVersion), now enforced at the
      * point a Plan's own status changes too, not only at sale time.
      */
+    /** The chosen Product must already be in this Proposition's product list — see addProduct. */
+    private ObjectId requireProductInProposition(PropositionEntity p, String productId) {
+        var id = validation.id(productId);
+        if (p.getProductIds() == null || !p.getProductIds().contains(id))
+            throw PropositionAccess.error(
+                    HttpStatus.BAD_REQUEST, "Product is not part of this Proposition");
+        return id;
+    }
+
     private void requireApprovedProductVersion(PropositionEntity p, Plan plan) {
-        var productId = p.getProductId();
+        var productId = plan.getProductId();
         var version = plan.getProductVersion();
         // isVersionApproved is a system-level check with no ACL-role gate —
         // the approving actor's own authorization is already checked
@@ -580,12 +620,14 @@ public class PropositionServiceImpl implements PropositionService {
     }
 
     private Plan newPlan(PropositionEntity p, PlanRequest r) {
+        var productId = requireProductInProposition(p, r.productId());
         // Server-generated, same pattern as ProductEntity's own code (see
         // ProductServiceImpl.create) — never user-provided.
         long sequence = sequenceGeneratorService.generateSequence(Plan.SEQUENCE_NAME);
         var plan =
                 Plan.builder()
                         .version(1)
+                        .productId(productId)
                         .productVersion(r.productVersion())
                         .code(FormatCode.byPaddingZeros(sequence, 5, "PL"))
                         .regionIds(validation.codes(r.regionIds()))
@@ -600,11 +642,13 @@ public class PropositionServiceImpl implements PropositionService {
         return plan;
     }
 
-    private Plan updatedPlan(Plan old, PlanRequest r) {
+    private Plan updatedPlan(PropositionEntity p, Plan old, PlanRequest r) {
+        var productId = requireProductInProposition(p, r.productId());
         boolean wasRejected = old.getStatus() == PlanStatusEnum.REJECTED;
         var next =
                 Plan.builder()
                         .version(old.getVersion())
+                        .productId(productId)
                         .productVersion(r.productVersion())
                         .code(old.getCode())
                         .regionIds(validation.codes(r.regionIds()))

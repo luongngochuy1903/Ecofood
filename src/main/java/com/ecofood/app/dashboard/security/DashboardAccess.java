@@ -16,6 +16,7 @@ public class DashboardAccess {
   public List<DashboardActor> authorizedTenants(AccessEntityTypeEnum type) { return client.authorizedTenants(type); }
   public List<DashboardActor> scopedTenants(AccessEntityTypeEnum type, String root) { return client.scopedTenants(type, root); }
   public List<com.ecofood.core.dto.DashboardDtos.Option> selectableTenants(AccessEntityTypeEnum type) { return client.selectableTenants(type); }
+  public com.ecofood.core.dto.DashboardDtos.TenantAccessOptions tenantOptionsAndSelectable(AccessEntityTypeEnum type) { return client.tenantOptionsAndSelectable(type); }
   public static ResponseStatusException denied() { return error(HttpStatus.FORBIDDEN, "Dashboard access denied"); }
   public static ResponseStatusException error(HttpStatus status, String message) { return new ResponseStatusException(status, message); }
 }

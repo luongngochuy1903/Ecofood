@@ -60,7 +60,7 @@ public class CatalogData {
     var p = propositions.findById(new ObjectId(selection.propositionId()))
         .filter(v -> !Boolean.TRUE.equals(v.getDeleted()))
         .orElseThrow(CatalogData::unavailable);
-    if (p.getDefinition() == null || p.getPlans() == null || p.getEnterpriseId() == null || p.getProductId() == null) {
+    if (p.getDefinition() == null || p.getPlans() == null || p.getEnterpriseId() == null) {
       throw unavailable();
     }
     boolean owner = p.getOwningTenantId() != null
@@ -76,7 +76,8 @@ public class CatalogData {
         || !plan.getTenantIds().contains(actor.tenant().id()))) {
       throw unavailable();
     }
-    actor.product(p.getProductId().toHexString());
+    if (plan.getProductId() == null) throw unavailable();
+    actor.product(plan.getProductId().toHexString());
     return new Source(p, plan);
   }
 
@@ -105,15 +106,16 @@ public class CatalogData {
         && parties.eligible(p).stream().noneMatch(t -> t.id().equals(actor.tenant().id()))) {
       throw unavailable();
     }
-    var product = products.findById(p.getProductId()).orElse(null);
-    // The Plan's own bound Product version gates eligibility (it must stay
-    // APPROVED and its own definition must still match its approved revision) —
-    // the Proposition itself no longer pins any version, so a future change to
-    // one Plan's bound version only affects that Plan's family, not the whole
-    // Proposition. The catalog's displayed content is still the Plan's OWN full
-    // clone, not an "override" layered on top of the Product's definition.
-    var process = plan.getProductVersion() == null ? null
-        : productProcesses.findByProductIdAndVersion(p.getProductId(), plan.getProductVersion()).orElse(null);
+    var product = plan.getProductId() == null ? null : products.findById(plan.getProductId()).orElse(null);
+    // The Plan's own bound Product (and version) gates eligibility (it must
+    // stay APPROVED and its own definition must still match its approved
+    // revision) — the Proposition itself no longer pins any single Product
+    // or version, so a future change to one Plan's bound Product/version
+    // only affects that Plan's family, not the whole Proposition. The
+    // catalog's displayed content is still the Plan's OWN full clone, not
+    // an "override" layered on top of the Product's definition.
+    var process = plan.getProductId() == null || plan.getProductVersion() == null ? null
+        : productProcesses.findByProductIdAndVersion(plan.getProductId(), plan.getProductVersion()).orElse(null);
     requireApprovedSource(p, plan, product, process);
     var sourceDefinition = productDefinitions.findById(process.getDefinition().processElementAttribute().get(0)).orElse(null);
     requireDefinition(process, sourceDefinition);
@@ -141,7 +143,8 @@ public class CatalogData {
         || plan.getProductVersion() == null
         || process == null
         || Boolean.TRUE.equals(process.getDeleted())
-        || !p.getProductId().equals(process.getProductId())
+        || plan.getProductId() == null
+        || !plan.getProductId().equals(process.getProductId())
         || process.getVersion() != plan.getProductVersion()
         || process.getStatus() != ProductStatusEnum.APPROVED
         || process.getRevision() == null

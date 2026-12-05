@@ -190,6 +190,21 @@ public class CustomerIdentity implements CustomerIdentityService {
     return matches.size() == 1 ? Optional.of(matches.get(0).getIdAsString()) : Optional.empty();
   }
 
+  /**
+   * Syncs a matched Customer's name from submit-transaction's own
+   * invoiceHolder — called only by BatchSalePlanResolver.matchCustomer,
+   * only once a match is already confirmed (never on a miss, never from
+   * bootstrap/guardExchange). A blank or missing value leaves that one
+   * field untouched rather than overwriting a real name with nothing.
+   */
+  public void syncProfileFromInvoiceHolder(String customerId, String firstName, String lastName) {
+    var update = new Update();
+    if (firstName != null && !firstName.isBlank()) update.set("firstName", firstName.trim());
+    if (lastName != null && !lastName.isBlank()) update.set("lastName", lastName.trim());
+    if (update.getUpdateObject().isEmpty()) return;
+    mongo.updateFirst(Query.query(Criteria.where("_id").is(new ObjectId(customerId))), update, UserEntity.class);
+  }
+
   private String email(JWTClaimsSet claims) {
     Object raw = claims.getClaim(EMAIL);
     String email = raw instanceof String s ? s.trim().toLowerCase(Locale.ROOT) : "";

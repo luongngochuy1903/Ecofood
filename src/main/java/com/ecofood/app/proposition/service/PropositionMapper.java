@@ -21,8 +21,48 @@ public class PropositionMapper {
     private final CoreUserQueryClient userQueryClient;
 
     public PropositionResponse response(PropositionEntity p, PropositionAccess.Actor actor) {
+        return response(p, actor, null, null);
+    }
+
+    /**
+     * Same as {@link #response(PropositionEntity, PropositionAccess.Actor)},
+     * but resolves each Plan's content from a pre-fetched
+     * {@code contentByPlanId} map (see CoreProductProcessClient.getAll)
+     * instead of looking each one up individually — used by list/directory
+     * pages mapping many Propositions at once, so content resolution is 2
+     * batched queries total rather than one call per Plan.
+     */
+    public PropositionResponse response(
+            PropositionEntity p,
+            PropositionAccess.Actor actor,
+            Map<String, ProductProcessResponse> contentByPlanId) {
+        return response(p, actor, contentByPlanId, null);
+    }
+
+    /**
+     * Same as {@link #response(PropositionEntity, PropositionAccess.Actor, Map)},
+     * but also resolves this Proposition's eligible distribution partners from
+     * a pre-fetched {@code directoryPartnersByOwnerId} map (keyed by
+     * owningTenantId, see PropositionParties.directoryPartnersForOwner)
+     * instead of resolving it itself — directoryPartners() is expensive
+     * (fetches every Tenant, then one more scope query per Tenant), so a list
+     * page mapping many Propositions should resolve it once per distinct
+     * owner tenant rather than once per Proposition.
+     */
+    public PropositionResponse response(
+            PropositionEntity p,
+            PropositionAccess.Actor actor,
+            Map<String, ProductProcessResponse> contentByPlanId,
+            Map<String, List<PropositionTenantReference>> directoryPartnersByOwnerId) {
         boolean owner = access.owns(actor, p);
-        var eligible = parties.eligible(p);
+        var ownerDirectoryPartners =
+                directoryPartnersByOwnerId == null
+                        ? null
+                        : directoryPartnersByOwnerId.get(p.getOwningTenantId().toHexString());
+        var eligible =
+                ownerDirectoryPartners == null
+                        ? parties.eligible(p)
+                        : parties.eligible(p, ownerDirectoryPartners);
         var visible =
                 owner
                         ? eligible
@@ -30,7 +70,11 @@ public class PropositionMapper {
         var plans =
                 p.getPlans().stream()
                         .filter(plan -> access.visiblePlan(actor, p, plan))
-                        .map(plan -> plan(p, plan, actor))
+                        .map(
+                                plan ->
+                                        contentByPlanId == null
+                                                ? plan(p, plan, actor)
+                                                : plan(p, plan, actor, contentByPlanId.get(plan.getIdAsString())))
                         .toList();
         var d = p.getDefinition();
         if (!owner && !actor.platform())
@@ -60,7 +104,9 @@ public class PropositionMapper {
                 p.getRevision(),
                 p.getEnterpriseId().toHexString(),
                 p.getEnterpriseName(),
-                p.getProductId().toHexString(),
+                p.getProductIds() == null
+                        ? List.of()
+                        : p.getProductIds().stream().map(id -> id.toHexString()).toList(),
                 d,
                 plans,
                 p.getActualMetrics() == null ? List.of() : p.getActualMetrics().stream()
@@ -77,23 +123,23 @@ public class PropositionMapper {
     }
 
     public PlanResponse plan(PropositionEntity p, Plan plan, PropositionAccess.Actor actor) {
+        return plan(p, plan, actor, content(plan.getIdAsString()));
+    }
+
+    /**
+     * Same as {@link #plan(PropositionEntity, Plan, PropositionAccess.Actor)},
+     * but takes the Plan's content instead of looking it up itself — lets a
+     * caller resolving many Plans at once pass in a pre-fetched result (see
+     * {@link #response(PropositionEntity, PropositionAccess.Actor, Map)}).
+     */
+    public PlanResponse plan(
+            PropositionEntity p, Plan plan, PropositionAccess.Actor actor, ProductProcessResponse content) {
         boolean manages = access.manages(actor, p, plan.getTenantIds());
         boolean edit =
                 (plan.getStatus() == PlanStatusEnum.DRAFT
                                 || plan.getStatus() == PlanStatusEnum.REJECTED)
                         && manages;
         boolean canSubmit = plan.getStatus() == PlanStatusEnum.DRAFT && manages;
-        // Legacy data: a Plan whose own CAS content document never got
-        // created (or was removed) shouldn't take the whole surrounding
-        // Proposition — or worse, an entire directory/list page of them —
-        // down with it. Degrade to a Plan with empty definition/costing
-        // instead of propagating the 404 CoreProductProcessClient throws.
-        ProductProcessResponse content;
-        try {
-            content = productProcesses.get(plan.getIdAsString());
-        } catch (ResponseStatusException ex) {
-            content = null;
-        }
         var definition =
                 content == null
                                 || content.definition() == null
@@ -111,6 +157,7 @@ public class PropositionMapper {
         return new PlanResponse(
                 plan.getIdAsString(),
                 plan.getVersion(),
+                plan.getProductId() == null ? null : plan.getProductId().toHexString(),
                 plan.getProductVersion() == null ? 0 : plan.getProductVersion(),
                 plan.getCode(),
                 definition == null ? null : definition.productName(),
@@ -143,6 +190,19 @@ public class PropositionMapper {
                                                                 .equals(
                                                                         next
                                                                                 .getPreviousVersionId())));
+    }
+
+    // Legacy data: a Plan whose own CAS content document never got created
+    // (or was removed) shouldn't take the whole surrounding Proposition — or
+    // worse, an entire directory/list page of them — down with it. Degrade to
+    // a Plan with empty definition/costing instead of propagating the 404
+    // CoreProductProcessClient throws.
+    private ProductProcessResponse content(String planId) {
+        try {
+            return productProcesses.get(planId);
+        } catch (ResponseStatusException ex) {
+            return null;
+        }
     }
 
     /**

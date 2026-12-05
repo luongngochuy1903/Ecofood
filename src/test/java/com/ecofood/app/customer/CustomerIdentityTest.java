@@ -97,4 +97,23 @@ class CustomerIdentityTest {
     try { Callable<String> signup = () -> service.bootstrap(new CustomerIdentityDtos.Bootstrap("kc-token", TENANT, true)); var first = pool.submit(signup); var second = pool.submit(signup); assertEquals(first.get(), second.get()); assertEquals(1, records.size()); }
     finally { pool.shutdownNow(); }
   }
+  @Test void syncProfileFromInvoiceHolderSetsOnlyTheNonBlankNameFields() {
+    service.syncProfileFromInvoiceHolder(A, "Jane", "Doe");
+    var update = org.mockito.ArgumentCaptor.forClass(Update.class);
+    verify(mongo).updateFirst(any(Query.class), update.capture(), eq(com.ecofood.app.userACL.entity.UserEntity.class));
+    assertEquals("Jane", update.getValue().getUpdateObject().get("$set", org.bson.Document.class).get("firstName"));
+    assertEquals("Doe", update.getValue().getUpdateObject().get("$set", org.bson.Document.class).get("lastName"));
+  }
+  @Test void syncProfileFromInvoiceHolderOnlySetsFirstNameWhenLastNameIsBlank() {
+    service.syncProfileFromInvoiceHolder(A, "Jane", " ");
+    var update = org.mockito.ArgumentCaptor.forClass(Update.class);
+    verify(mongo).updateFirst(any(Query.class), update.capture(), eq(com.ecofood.app.userACL.entity.UserEntity.class));
+    var set = update.getValue().getUpdateObject().get("$set", org.bson.Document.class);
+    assertEquals("Jane", set.get("firstName"));
+    assertFalse(set.containsKey("lastName"));
+  }
+  @Test void syncProfileFromInvoiceHolderIsANoOpWhenBothNamesAreBlank() {
+    service.syncProfileFromInvoiceHolder(A, null, " ");
+    verify(mongo, never()).updateFirst(any(Query.class), any(Update.class), eq(com.ecofood.app.userACL.entity.UserEntity.class));
+  }
 }

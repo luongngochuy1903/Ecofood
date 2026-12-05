@@ -54,6 +54,12 @@ class DashboardHierarchyAccessTest {
     when(tenants.propositionReference(A)).thenReturn(root);
     when(tenants.propositionReferences()).thenReturn(List.of(root,regional,direct,indirect,eco));
     when(enterprises.dashboardChildEnterpriseIds(ENTERPRISE)).thenReturn(List.of(REGIONAL_ENTERPRISE));
+    when(enterprises.dashboardChildEnterpriseIds(anyCollection())).thenAnswer(invocation -> {
+      Collection<String> ids = invocation.getArgument(0);
+      Map<String, List<String>> result = new LinkedHashMap<>();
+      for (String id : ids) result.put(id, enterprises.dashboardChildEnterpriseIds(id));
+      return result;
+    });
   }
   @AfterEach void close() { token.close(); }
 

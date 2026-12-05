@@ -242,7 +242,7 @@ class PropositionApiTest {
                         sequences);
         var query =
                 new PropositionQueryServiceImpl(
-                        repo, access, mapper, parties, currencies, products);
+                        repo, access, mapper, parties, currencies, products, processes);
         var tokens = mock(InternalTokenService.class);
         when(tokens.verifyToken(anyString()))
                 .thenAnswer(
@@ -321,9 +321,9 @@ class PropositionApiTest {
     }
 
     private String createBody() {
-        return "{\"productId\":\""
+        return "{\"productIds\":[\""
                 + product
-                + "\",\"definition\":"
+                + "\"],\"definition\":"
                 + definition()
                 + "}";
     }
@@ -336,7 +336,7 @@ class PropositionApiTest {
                                 .content(createBody()))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.definition.currency").value("USD"))
-                .andExpect(jsonPath("$.productId").value(product));
+                .andExpect(jsonPath("$.productIds[0]").value(product));
         return data.keySet().iterator().next().toHexString();
     }
 
@@ -350,9 +350,9 @@ class PropositionApiTest {
 
     private String plan(long revision, String region, String tenant, String pricing, String costing) {
         return """
-      {"expectedRevision":%s,"productVersion":1,"name":"Plan","category":"Food","regionIds":["%s"],"tenantIds":["%s"],"pricing":%s,"costing":%s}
+      {"expectedRevision":%s,"productId":"%s","productVersion":1,"name":"Plan","category":"Food","regionIds":["%s"],"tenantIds":["%s"],"pricing":%s,"costing":%s}
       """
-                .formatted(revision, region, tenant, pricing, costing);
+                .formatted(revision, product, region, tenant, pricing, costing);
     }
 
     /**
@@ -406,6 +406,14 @@ class PropositionApiTest {
             }
             store.put(familyId, r);
             return get(familyId);
+        }
+
+        @Override
+        public Map<String, ProductProcessResponse> getAll(java.util.Collection<String> familyIds) {
+            var result = new HashMap<String, ProductProcessResponse>();
+            for (var familyId : familyIds)
+                if (store.containsKey(familyId)) result.put(familyId, get(familyId));
+            return result;
         }
 
         @Override
@@ -598,15 +606,15 @@ class PropositionApiTest {
                         .header("Authorization", "Bearer " + ownerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-          {"expectedRevision":0,"productVersion":1,"name":"Alpha Plan","category":"Food","regionIds":["TH"],"tenantIds":["%s"],"costing":%s}
-          """.formatted(child, COSTS)))
+          {"expectedRevision":0,"productId":"%s","productVersion":1,"name":"Alpha Plan","category":"Food","regionIds":["TH"],"tenantIds":["%s"],"costing":%s}
+          """.formatted(product, child, COSTS)))
                 .andExpect(status().isCreated());
         mvc.perform(post(path + "/plans")
                         .header("Authorization", "Bearer " + ownerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-          {"expectedRevision":1,"productVersion":1,"name":"Beta Plan","category":"Food","regionIds":["VN"],"tenantIds":["%s"],"costing":%s}
-          """.formatted(partner, COSTS)))
+          {"expectedRevision":1,"productId":"%s","productVersion":1,"name":"Beta Plan","category":"Food","regionIds":["VN"],"tenantIds":["%s"],"costing":%s}
+          """.formatted(product, partner, COSTS)))
                 .andExpect(status().isCreated());
         mvc.perform(get(path + "/plans/directory").header("Authorization", "Bearer " + ownerToken))
                 .andExpect(status().isOk())
@@ -836,7 +844,7 @@ class PropositionApiTest {
                                                 + definition()
                                                 + "}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.productId").value(product));
+                .andExpect(jsonPath("$.productIds[0]").value(product));
         mvc.perform(
                         post(path + "/plans")
                                 .header("Authorization", "Bearer " + ownerToken)

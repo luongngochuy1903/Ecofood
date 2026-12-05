@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.*;
 
+import com.ecofood.core.client.CoreProductProcessClient;
 import com.ecofood.core.client.CoreProductQueryClient;
 import com.ecofood.core.dto.PropositionTenantReference;
 import com.ecofood.app.proposition.repository.PropositionRepository;
@@ -28,8 +29,10 @@ class PropositionQueryServiceImplTest {
   private final PropositionParties parties = mock(PropositionParties.class);
   private final PropositionCurrencies currencies = mock(PropositionCurrencies.class);
   private final CoreProductQueryClient products = mock(CoreProductQueryClient.class);
+  private final CoreProductProcessClient productProcesses = mock(CoreProductProcessClient.class);
   private final PropositionQueryServiceImpl service =
-      new PropositionQueryServiceImpl(repository, access, mapper, parties, currencies, products);
+      new PropositionQueryServiceImpl(
+          repository, access, mapper, parties, currencies, products, productProcesses);
 
   @Test
   void enterpriseDirectoryListingIsWidenedToOwnedRegionalEnterpriseChildren() {

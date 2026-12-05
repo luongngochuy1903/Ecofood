@@ -66,6 +66,13 @@ public class PropositionController {
         return service.update(id, r);
     }
 
+    @Audited(AuditAction.UPDATE)
+    @PostMapping("/{id}/products")
+    public PropositionResponse addProduct(
+            @PathVariable String id, @Valid @RequestBody PropositionAddProductRequest r) {
+        return service.addProduct(id, r);
+    }
+
     @Audited(AuditAction.CREATE)
     @PostMapping("/{id}/plans")
     public ResponseEntity<PropositionResponse> addPlan(

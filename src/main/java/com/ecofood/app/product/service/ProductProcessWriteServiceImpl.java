@@ -5,7 +5,10 @@ import com.ecofood.core.dto.ProductFamilySaveRequest;
 import com.ecofood.core.dto.ProductProcessResponse;
 import com.ecofood.core.enums.ProductStatusEnum;
 import com.ecofood.core.service.ProductProcessWriteService;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.bson.types.ObjectId;
 import org.springframework.http.HttpStatus;
@@ -77,6 +80,14 @@ public class ProductProcessWriteServiceImpl implements ProductProcessWriteServic
     var p = store.findByProductIdAndVersion(new ObjectId(familyId), 1)
         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Plan content not found"));
     return mapper.process(p);
+  }
+
+  @Override
+  public Map<String, ProductProcessResponse> getAll(Collection<String> familyIds) {
+    var ids = familyIds.stream().filter(ObjectId::isValid).map(ObjectId::new).distinct().toList();
+    if (ids.isEmpty()) return Map.of();
+    return store.findAllByProductIdAndVersion(ids, 1).entrySet().stream()
+        .collect(Collectors.toMap(e -> e.getKey().toHexString(), e -> mapper.process(e.getValue())));
   }
 
   private static void bad(String message) {

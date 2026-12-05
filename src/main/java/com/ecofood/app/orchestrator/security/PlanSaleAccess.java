@@ -150,10 +150,17 @@ public class PlanSaleAccess {
   }
 
   public void active(Scope scope) {
-    if (!PlanAvailability.active(scope.proposition(), scope.plan(), Instant.now()))
-      throw new ResponseStatusException(
-          HttpStatus.CONFLICT,
-          "Proposition and Plan must be approved and effective before activation or sales");
+    var reason = PlanAvailability.reason(scope.proposition(), scope.plan(), Instant.now());
+    if (reason == PlanAvailability.Reason.ACTIVE) return;
+    throw new ResponseStatusException(HttpStatus.CONFLICT, switch (reason) {
+      case PROPOSITION_NOT_STARTED -> "Proposition is not yet effective";
+      case PROPOSITION_ENDED -> "Proposition is no longer effective";
+      case PROPOSITION_DELETED -> "Proposition is no longer available";
+      case PLAN_DELETED -> "Plan is no longer available";
+      case PLAN_NOT_APPROVED -> "Plan must be Approved before activation or sales";
+      case PLAN_SUPERSEDED -> "A newer Approved version of this Plan exists";
+      case ACTIVE -> throw new IllegalStateException("unreachable");
+    });
   }
 
   public String currency(Scope scope) {

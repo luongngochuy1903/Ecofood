@@ -101,8 +101,9 @@ class DashboardServiceTest {
     var child = new DashboardActor(USER,tenant(B,false),Set.of(B),false,null);
     var unavailable = new DashboardActor(USER,tenant(OWNER,false),Set.of(),false,Set.of());
     when(access.current()).thenReturn(parent);
-    when(access.tenantOptions(AccessEntityTypeEnum.BUSINESS_DASHBOARD)).thenReturn(List.of(parent,child,unavailable));
-    when(access.selectableTenants(AccessEntityTypeEnum.BUSINESS_DASHBOARD)).thenReturn(List.of(new DashboardDtos.Option(A,"Parent",true,List.of(B)),new DashboardDtos.Option(B,"Child"),new DashboardDtos.Option(OWNER,"Unavailable",false)));
+    when(access.tenantOptionsAndSelectable(AccessEntityTypeEnum.BUSINESS_DASHBOARD)).thenReturn(new DashboardDtos.TenantAccessOptions(
+        List.of(parent,child,unavailable),
+        List.of(new DashboardDtos.Option(A,"Parent",true,List.of(B)),new DashboardDtos.Option(B,"Child"),new DashboardDtos.Option(OWNER,"Unavailable",false))));
     when(data.propositions(child)).thenReturn(List.of(new DashboardProposition(PROP,"Prop","USD",List.of())));
     var result = new DashboardServiceImpl(access,data,new DashboardAggregation()).filters();
     assertEquals(3,result.tenants().size());

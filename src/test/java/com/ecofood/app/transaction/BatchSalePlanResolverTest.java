@@ -204,7 +204,29 @@ class BatchSalePlanResolverTest {
     row.setCreateCustomer(true);
     when(repository.findById("orch")).thenReturn(Optional.of(row));
     when(identity.matchByEmail("a@b.com")).thenReturn(Optional.of("customer-1"));
-    assertEquals(Optional.of("customer-1"), resolver.matchCustomer("orch", Map.of("email", "a@b.com")));
+    assertEquals(Optional.of("customer-1"),
+        resolver.matchCustomer("orch", Map.of("email", "a@b.com", "firstName", "Jane", "lastName", "Doe")));
+    verify(identity).syncProfileFromInvoiceHolder("customer-1", "Jane", "Doe");
+  }
+
+  @Test
+  void matchCustomerSyncsNullNamesWhenInvoiceHolderOmitsThem() {
+    var row = row();
+    row.setCreateCustomer(true);
+    when(repository.findById("orch")).thenReturn(Optional.of(row));
+    when(identity.matchByEmail("a@b.com")).thenReturn(Optional.of("customer-1"));
+    resolver.matchCustomer("orch", Map.of("email", "a@b.com"));
+    verify(identity).syncProfileFromInvoiceHolder("customer-1", null, null);
+  }
+
+  @Test
+  void matchCustomerNeverSyncsWhenThereIsNoMatch() {
+    var row = row();
+    row.setCreateCustomer(true);
+    when(repository.findById("orch")).thenReturn(Optional.of(row));
+    when(identity.matchByEmail("a@b.com")).thenReturn(Optional.empty());
+    resolver.matchCustomer("orch", Map.of("email", "a@b.com", "firstName", "Jane"));
+    verify(identity, never()).syncProfileFromInvoiceHolder(any(), any(), any());
   }
 
   @Test

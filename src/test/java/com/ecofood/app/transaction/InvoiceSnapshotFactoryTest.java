@@ -50,11 +50,12 @@ class InvoiceSnapshotFactoryTest {
     proposition = new PropositionEntity();
     proposition.setId(new ObjectId(PROP));
     proposition.setRevision(8L);
-    proposition.setProductId(new ObjectId(PRODUCT));
+    proposition.setProductIds(List.of(new ObjectId(PRODUCT)));
     proposition.setDefinition(definition("10"));
     var plan = new Plan();
     plan.setId(new ObjectId(PLAN));
     plan.setVersion(3);
+    plan.setProductId(new ObjectId(PRODUCT));
     plan.setProductVersion(2);
     when(productProcesses.get(PLAN)).thenReturn(process("VND"));
     when(mongo.findOne(any(Query.class), eq(Document.class), eq("product_process")))
