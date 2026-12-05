@@ -12,7 +12,7 @@ public final class EmailHtml {
     // is plain text on disk, so its line endings follow whatever the checkout
     // used (e.g. CRLF on Windows with core.autocrlf=true) — normalize before
     // comparing so this check doesn't depend on that.
-    return ("COMPLAINT_CREATED".equals(type) || "COMPLAINT_RESOLVED".equals(type))
+    return ComplaintEmailRenderer.supports(type)
         && content != null && content.replace("\r\n", "\n").startsWith(PREFIX);
   }
   public static String escape(String value) { return HtmlUtils.htmlEscape(value == null ? "" : value, "UTF-8"); }

@@ -28,6 +28,7 @@ public class Notification implements NotificationView {
   private String status = "PENDING";
   private Instant createdAt;
   private Instant sentAt;
+  private Instant readAt;
   private Instant nextAttemptAt;
   private Instant leaseUntil;
   private int retryCount;

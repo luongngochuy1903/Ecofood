@@ -134,8 +134,9 @@ public class NotificationProcessor {
     var rule = new NotificationRule();
     rule.setId("SYSTEM_"+event.event()); rule.setTenantId(event.tenantId());
     rule.setEventType(event.event()); rule.setRevision(1);
-    rule.setSubject("Complaint {complaintId} resolved");
-    rule.setContent("Complaint ID: {complaintId}\nResolution: {resolution}");
+    // Complaint emails are rendered by ComplaintEmailRenderer; these only need to be valid placeholders.
+    rule.setSubject("Complaint {complaintId}");
+    rule.setContent("Complaint ID: {complaintId}");
     return rule;
   }
   private void insertDelivery(Notification notification) {

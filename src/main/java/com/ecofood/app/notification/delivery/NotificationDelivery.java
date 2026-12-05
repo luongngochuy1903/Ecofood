@@ -7,11 +7,13 @@ import com.ecofood.app.notification.service.NotificationRecipients;
 import java.time.Instant;
 import java.util.*;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.mongodb.core.*;
 import org.springframework.data.mongodb.core.query.*;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class NotificationDelivery {
@@ -56,11 +58,13 @@ public class NotificationDelivery {
   public void deliver(Notification work) {
     // Check fencing immediately before invoking the external provider.
     if (!mongo.exists(owned(work), Notification.class)) return;
+    log.info("Delivering notification id={} type={}", work.getId(), work.getType());
     try {
       if (!NotificationSettings.validEmail(work.getSendFrom()) || !NotificationSettings.validEmail(work.getSendTo())) throw new DeliveryFailure("EMAIL_INVALID", false, false);
       if (!recipients.stillAllowed(work)) throw new DeliveryFailure("RECIPIENT_SCOPE_REVOKED", false, false);
       sender.send(work);
     } catch (DeliveryFailure failure) {
+      log.warn("Notification not sent id={} type={} code={}", work.getId(), work.getType(), failure.code);
       boolean retry = failure.retryable && !failure.uncertain && work.getRetryCount() < settings.maxAttempts;
       mongo.updateFirst(owned(work), new Update().set(STATUS, retry ? "RETRY_PENDING" : "FAILED")
           .set(NEXT_ATTEMPT_AT, Instant.now().plusSeconds(backoff(work.getRetryCount())))

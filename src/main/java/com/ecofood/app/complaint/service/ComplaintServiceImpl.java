@@ -34,10 +34,8 @@ public class ComplaintServiceImpl implements ComplaintService {
   private static final String REQUIRED_REVISION_AND_NOTE = "Current revision and note are required";
   private static final String CUSTOMER_ID = "customerId";
   private static final String QUEUE_TENANT_ID = "queue.tenantId";
-  private static final String CUSTOMER_COMPLAINT_SLOT = "customerComplaintSlot";
   private static final String ASSIGNED_TO = "assignedTo";
   private static final String ADMIN_OWNER_ID = "adminOwnerId";
-  private static final int CUSTOMER_COMPLAINT_LIMIT = 3;
   private final MongoTemplate mongo;
   private final ComplaintRepository complaints;
   private final CustomerAccess customers;
@@ -80,60 +78,17 @@ public class ComplaintServiceImpl implements ComplaintService {
     c.setRevision(1);
     c.setEvents(List.of(event(c, actor.userId(), "CREATED", null, c.getStatus(), "Complaint submitted", c.getCreatedAt())));
     c.setHandoffs(List.of(new Complaint.Handoff(submission(c, "COMPLAINT_CREATED", c.getCreatedAt()), true)));
-    // Release quota metadata retained by completed complaints from the previous lifetime limit.
-    // Keep the existing unique slot index and every historical complaint/event unchanged.
-    mongo.updateMulti(
-        Query.query(Criteria.where(CUSTOMER_ID).is(actor.userId())
-            .and("status").in(ComplaintStatusEnum.RESOLVED, ComplaintStatusEnum.CLOSED)
-            .and(CUSTOMER_COMPLAINT_SLOT).exists(true)),
-        new Update().unset(CUSTOMER_COMPLAINT_SLOT),
-        Complaint.class);
-    for (int attempt = 0; attempt < CUSTOMER_COMPLAINT_LIMIT; attempt++) {
-      var previous = mongo.find(
-          Query.query(Criteria.where(CUSTOMER_ID).is(actor.userId())
-              .and("status").in(ComplaintStatusEnum.SUBMITTED, ComplaintStatusEnum.IN_PROGRESS, ComplaintStatusEnum.WAITING_REPORTER))
-              .limit(CUSTOMER_COMPLAINT_LIMIT + 1),
-          Complaint.class);
-      var repeated = previous.stream().filter(row -> id.equals(row.getId())).findFirst();
-      if (repeated.isPresent()) {
-        return retry(actor, input, repeated.get());
+    try {
+      mongo.insert(c);
+    } catch (DuplicateKeyException race) {
+      var winner = complaints.findById(id).orElse(null);
+      if (winner != null) {
+        return retry(actor, input, winner);
       }
-      if (previous.size() >= CUSTOMER_COMPLAINT_LIMIT) {
-        throw complaintLimit();
-      }
-      // Reserve capacity for historical active rows without a slot, without deleting those rows.
-      long legacy = previous.stream().filter(row -> row.getCustomerComplaintSlot() == null).count();
-      Set<Integer> used = new HashSet<>();
-      previous.stream().map(Complaint::getCustomerComplaintSlot).filter(Objects::nonNull).forEach(used::add);
-      int slot = (int) legacy + 1;
-      while (used.contains(slot)) {
-        slot++;
-      }
-      if (slot > CUSTOMER_COMPLAINT_LIMIT) {
-        throw complaintLimit();
-      }
-      c.setCustomerComplaintSlot(slot);
-      try {
-        mongo.insert(c);
-        handoff.deliver(c);
-        return c;
-      } catch (DuplicateKeyException race) {
-        var winner = complaints.findById(id).orElse(null);
-        if (winner != null) {
-          return retry(actor, input, winner);
-        }
-        // Only a collision on this account's quota slot is safe to retry.
-        boolean quotaRace = race.getMessage() != null && race.getMessage().contains("uq_complaint_customer_slot");
-        if (!quotaRace && !mongo.exists(Query.query(Criteria.where(CUSTOMER_ID).is(actor.userId()).and(CUSTOMER_COMPLAINT_SLOT).is(slot)), Complaint.class)) {
-          throw new ResponseStatusException(HttpStatus.CONFLICT, "Complaint storage constraint conflict; check complaint collection indexes");
-        }
-      }
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "Complaint storage constraint conflict; check complaint collection indexes");
     }
-    throw complaintLimit();
-  }
-
-  private static ResponseStatusException complaintLimit() {
-    return new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Each account can have a maximum of 3 active complaints at a time");
+    handoff.deliver(c);
+    return c;
   }
 
   private Complaint retry(CustomerAccess.Actor actor, Create input, Complaint existing) {
@@ -235,7 +190,7 @@ public class ComplaintServiceImpl implements ComplaintService {
     return new Handling(
         manage && c.getStatus() == ComplaintStatusEnum.SUBMITTED,
         manage && (c.getStatus() == ComplaintStatusEnum.IN_PROGRESS || c.getStatus() == ComplaintStatusEnum.WAITING_REPORTER),
-        manage && active && actor.administrator() && actor.assign(),
+        false,
         manage && active && c.getAssignedTo() != null && !actor.userId().equals(c.getAdminOwnerId()),
         manage ? Arrays.stream(ComplaintStatusEnum.values()).filter(next -> allowed(c.getStatus(), next)).toList() : List.of());
   }
@@ -261,8 +216,8 @@ public class ComplaintServiceImpl implements ComplaintService {
     Update update = new Update();
     String event;
     String note = input.note();
-    if (!"assign".equals(action) && blank(input.assignedTo()) != null) {
-      throw bad("Assignee only accepted by assign action");
+    if (blank(input.assignedTo()) != null) {
+      throw bad("Manual assignment is not supported");
     }
     if (!"transition".equals(action) && input.status() != null) {
       throw bad("Status only accepted by transition action");
@@ -280,23 +235,6 @@ public class ComplaintServiceImpl implements ComplaintService {
         }
         note = "Assignee: " + Objects.toString(c.getAssignedTo(), "UNASSIGNED") + " -> " + a.userId() + "\n" + note;
       }
-      case "assign" -> {
-        if (c.getStatus() == ComplaintStatusEnum.RESOLVED || c.getStatus() == ComplaintStatusEnum.CLOSED) {
-          throw conflict();
-        }
-        if (!rights.assign()) {
-          throw ComplaintAccess.denied();
-        }
-        if (blank(input.assignedTo()) == null || !admins.eligibleHandler(input.assignedTo(), a.tenantId(), c.getComplaintType())) {
-          throw bad("Assignee must be an authorized handler in this queue");
-        }
-        update.set(ASSIGNED_TO, input.assignedTo()).set(ADMIN_OWNER_ID, a.userId());
-        event = "ASSIGNED";
-        if (c.getStatus() == ComplaintStatusEnum.SUBMITTED) {
-          next = ComplaintStatusEnum.IN_PROGRESS;
-        }
-        note = "Assignee: " + Objects.toString(c.getAssignedTo(), "UNASSIGNED") + " -> " + input.assignedTo() + "\n" + note;
-      }
       case "respond" -> {
         if (c.getStatus() != ComplaintStatusEnum.IN_PROGRESS && c.getStatus() != ComplaintStatusEnum.WAITING_REPORTER) {
           throw conflict();
@@ -308,7 +246,7 @@ public class ComplaintServiceImpl implements ComplaintService {
         if (!allowed(c.getStatus(), next)) {
           throw conflict();
         }
-        event = next == ComplaintStatusEnum.RESOLVED ? "RESOLVED" : next == ComplaintStatusEnum.CLOSED ? "CLOSED" : "STATUS_CHANGED";
+        event = next == ComplaintStatusEnum.RESOLVED ? "RESOLVED" : "STATUS_CHANGED";
       }
       case "request-support" -> {
         if (!rights.requestSupport()) {
@@ -322,7 +260,22 @@ public class ComplaintServiceImpl implements ComplaintService {
       }
       default -> throw bad("Unsupported Complaint action");
     }
-    return write(c, a.userId(), event, next, note, update, next == ComplaintStatusEnum.RESOLVED ? "COMPLAINT_RESOLVED" : null);
+    return write(c, a.userId(), event, next, note, update, customerEmailEvent(action, next));
+  }
+
+  /** Every admin action emails the reporter; internal hand-backs ("request-support") do not. */
+  private static String customerEmailEvent(String action, ComplaintStatusEnum next) {
+    return switch (action) {
+      case "accept" -> "COMPLAINT_ACCEPTED";
+      case "respond" -> "COMPLAINT_RESPONDED";
+      case "transition" -> switch (next) {
+        case WAITING_REPORTER -> "COMPLAINT_INFO_REQUESTED";
+        case IN_PROGRESS -> "COMPLAINT_RESUMED";
+        case RESOLVED -> "COMPLAINT_RESOLVED";
+        default -> null;
+      };
+      default -> null;
+    };
   }
 
   static boolean allowed(ComplaintStatusEnum from, ComplaintStatusEnum to) {
@@ -332,25 +285,19 @@ public class ComplaintServiceImpl implements ComplaintService {
     return switch (from) {
       case IN_PROGRESS -> to == ComplaintStatusEnum.WAITING_REPORTER || to == ComplaintStatusEnum.RESOLVED;
       case WAITING_REPORTER -> to == ComplaintStatusEnum.IN_PROGRESS;
-      case RESOLVED -> to == ComplaintStatusEnum.CLOSED;
       default -> false;
     };
   }
 
   private Complaint write(Complaint c, String actor, String type, ComplaintStatusEnum next, String note, Update update, String businessEvent) {
     Instant now = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
-    update.set("status", next).set("updatedAt", now).inc("revision", 1).push("events", event(c, actor, type, c.getStatus(), next, note.trim(), now));
+    var audit = event(c, actor, type, c.getStatus(), next, note.trim(), now);
+    update.set("status", next).set("updatedAt", now).inc("revision", 1).push("events", audit);
     if (next == ComplaintStatusEnum.RESOLVED && c.getStatus() != next) {
       update.set("resolvedAt", now);
     }
-    if (next == ComplaintStatusEnum.CLOSED) {
-      update.set("closedAt", now);
-    }
-    if (next == ComplaintStatusEnum.RESOLVED || next == ComplaintStatusEnum.CLOSED) {
-      update.unset(CUSTOMER_COMPLAINT_SLOT);
-    }
     if (businessEvent != null) {
-      update.push("handoffs", new Complaint.Handoff(submission(c, businessEvent, now), true));
+      update.push("handoffs", new Complaint.Handoff(actionSubmission(c, businessEvent, audit.id(), now), true));
     }
     var result = mongo.findAndModify(
         Query.query(Criteria.where("_id").is(c.getId()).and("revision").is(c.getRevision()).and("status").is(c.getStatus())
@@ -417,6 +364,18 @@ public class ComplaintServiceImpl implements ComplaintService {
 
   public static Submission submission(Complaint c, String event, Instant now) {
     return new Submission(hash(c.getId() + "\n" + event), event, now, c.getQueue().tenantId(), "COMPLAINT", c.getId(), null, null, null, 0);
+  }
+
+  /** Repeatable actions need one Submission per audit event. Resolution happens once and keeps its original id. */
+  public static Submission actionSubmission(Complaint c, String event, String auditEventId, Instant now) {
+    if ("COMPLAINT_RESOLVED".equals(event)) {
+      return submission(c, event, now);
+    }
+    return new Submission(actionSubmissionId(c.getId(), event, auditEventId), event, now, c.getQueue().tenantId(), "COMPLAINT", c.getId(), null, null, null, 0);
+  }
+
+  public static String actionSubmissionId(String complaintId, String event, String auditEventId) {
+    return hash(complaintId + "\n" + event + "\n" + auditEventId);
   }
 
   private ComplaintDtos.ComplaintEvent event(Complaint c, String actor, String type, ComplaintStatusEnum old, ComplaintStatusEnum next, String note, Instant now) {

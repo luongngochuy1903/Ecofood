@@ -106,7 +106,7 @@ public class NotificationRecipients {
     }
     var audience = audiences.stream().filter(a -> a.supports(notification.getType())).findFirst();
     if (audience.isPresent()) return audience.get().stillAllowed(notification);
-    if ("COMPLAINT_CREATED".equals(notification.getType()) || "COMPLAINT_RESOLVED".equals(notification.getType())) return false;
+    if (ComplaintEmailRenderer.supports(notification.getType())) return false;
     if (notification.getRecipientUserId() == null) {
       var recipient = directory.userByEmail(notification.getSendTo(), notification.getTenantId());
       return settings.approved(notification.getTenantId()).contains(notification.getSendTo()) && (!customer(recipient) || owns(recipient, directory.sourceInvoice(notification)));
