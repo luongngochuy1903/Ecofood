@@ -72,7 +72,9 @@ public class DashboardAccessService implements com.ecofood.core.service.Dashboar
     return tenantOptions(type).stream().filter(actor -> !actor.tenantScope().isEmpty()).toList();
   }
   public List<com.ecofood.core.dto.DashboardActor> tenantOptions(AccessEntityTypeEnum type) {
-    var evaluation = evaluate(type);
+    return tenantOptions(evaluate(type));
+  }
+  private List<com.ecofood.core.dto.DashboardActor> tenantOptions(Evaluation evaluation) {
     return evaluation.candidates().stream().map(id -> actor(evaluation, id)).toList();
   }
   public List<com.ecofood.core.dto.DashboardActor> scopedTenants(AccessEntityTypeEnum type, String root) {
@@ -83,12 +85,27 @@ public class DashboardAccessService implements com.ecofood.core.service.Dashboar
         .map(entry -> actor(evaluation, entry.getKey(), entry.getValue())).toList();
   }
   public List<com.ecofood.core.dto.DashboardDtos.Option> selectableTenants(AccessEntityTypeEnum type) {
-    var evaluation = evaluate(type);
+    return selectableTenants(evaluate(type), type);
+  }
+  private List<com.ecofood.core.dto.DashboardDtos.Option> selectableTenants(Evaluation evaluation, AccessEntityTypeEnum type) {
     return selectionCandidates(evaluation, type).stream().map(id -> {
       var scope = List.copyOf(scope(evaluation, id).keySet());
       var tenant = evaluation.tree().tenants().get(id);
       return new com.ecofood.core.dto.DashboardDtos.Option(id, tenant.name(), !scope.isEmpty(), scope, tenant.partnerType());
     }).toList();
+  }
+  /**
+   * Same two results {@link #tenantOptions(AccessEntityTypeEnum)} and
+   * {@link #selectableTenants(AccessEntityTypeEnum)} each compute, but from
+   * one evaluate() call instead of two — evaluate() walks the whole Tenant
+   * hierarchy (DAR edges, Mongo lookups per intermediate Tenant's members),
+   * so a caller needing both (DashboardServiceImpl.filters()) would
+   * otherwise pay for that walk twice in the same request.
+   */
+  public com.ecofood.core.dto.DashboardDtos.TenantAccessOptions tenantOptionsAndSelectable(AccessEntityTypeEnum type) {
+    var evaluation = evaluate(type);
+    return new com.ecofood.core.dto.DashboardDtos.TenantAccessOptions(
+        tenantOptions(evaluation), selectableTenants(evaluation, type));
   }
   private Set<String> selectionCandidates(Evaluation evaluation, AccessEntityTypeEnum type) {
     if (type != AccessEntityTypeEnum.BUSINESS_DASHBOARD && type != AccessEntityTypeEnum.INVOICE_DASHBOARD)

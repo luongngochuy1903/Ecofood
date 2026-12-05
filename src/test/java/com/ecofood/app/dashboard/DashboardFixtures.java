@@ -29,7 +29,7 @@ final class DashboardFixtures {
         new ActualMetrics.Coverage(volume, volume, profit == null ? 0 : volume, profit == null ? volume : 0), "v1", 1, Instant.parse("2026-01-02T00:00:00Z"));
   }
   static PropositionEntity proposition() {
-    var p = new PropositionEntity(); p.setId(new ObjectId(PROP)); p.setEnterpriseId(new ObjectId(ENTERPRISE)); p.setOwningTenantId(new ObjectId(OWNER)); p.setProductId(new ObjectId(PRODUCT));
+    var p = new PropositionEntity(); p.setId(new ObjectId(PROP)); p.setEnterpriseId(new ObjectId(ENTERPRISE)); p.setOwningTenantId(new ObjectId(OWNER)); p.setProductIds(List.of(new ObjectId(PRODUCT)));
     p.setDefinition(new PropositionDefinition("Test proposition", null, List.of(), null, List.of(A, B), "USD", null, null, null,
         List.of(quarter(1, "100")), List.of(new PartnerMetricsRequest(A, null, List.of(quarter(1, "30"))), new PartnerMetricsRequest(B, null, List.of(quarter(1, "70")))),
         null, null, null, Set.of())); return p;

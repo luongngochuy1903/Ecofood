@@ -99,7 +99,11 @@ public class BatchTransactionService {
     } catch (ForbiddenException denied) {
       return rejected(receipt, "SCOPE_DENIED", "Plan or Orchestrator unavailable for this Tenant");
     } catch (ResponseStatusException failure) {
-      return rejected(receipt, "INVOICE_" + failure.getStatusCode().value(), "Plan configuration unavailable");
+      // The real reason (e.g. "Proposition is not yet effective", vs. not
+      // Approved, vs. superseded — see PlanAvailability.Reason) now reaches
+      // the caller instead of one generic message for every cause.
+      var message = failure.getReason() != null ? failure.getReason() : "Plan configuration unavailable";
+      return rejected(receipt, "INVOICE_" + failure.getStatusCode().value(), message);
     } catch (IllegalStateException unavailable) {
       return rejected(receipt, "CONFIGURATION_UNAVAILABLE", "Active configuration unavailable");
     }

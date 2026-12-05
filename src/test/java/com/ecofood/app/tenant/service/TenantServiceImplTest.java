@@ -179,6 +179,54 @@ class TenantServiceImplTest {
   }
 
   @Test
+  void rejectsOnboardingADomainUrlThatAlreadyBelongsToAFullyOnboardedTenant() {
+    TenantOnboardRequest request = basicRequest(PartnerTypeEnum.ECOSYSTEM_PARTNER);
+    when(tenantRepository.findByDomainUrl(request.getDomainUrl()))
+        .thenReturn(Optional.of(TenantEntity.builder().realm("acme-foods-6b13ac55").build()));
+
+    assertThatThrownBy(() -> tenantService.onboardTenant(request))
+        .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+        .hasMessageContaining(request.getDomainUrl());
+
+    verify(tenantRepository, never()).save(any(TenantEntity.class));
+    verify(sequenceGeneratorService, never()).generateSequence(anyString());
+  }
+
+  @Test
+  void allowsRetryingOnboardingWhenAPriorAttemptLeftAnOrphanedRealmLessTenant() {
+    // A previous attempt saved the Tenant (step 1) but then failed Keycloak
+    // realm/client creation, leaving a realm-less orphan behind. That must
+    // NOT block a legitimate retry for the same domainUrl.
+    stubTenantSaveAssignsId();
+    stubKeycloakAndDownstreamCalls("tenant-public", new ObjectId().toHexString());
+    TenantOnboardRequest request = basicRequest(PartnerTypeEnum.ECOSYSTEM_PARTNER);
+    when(tenantRepository.findByDomainUrl(request.getDomainUrl()))
+        .thenReturn(Optional.of(TenantEntity.builder().build()));
+
+    TenantOnboardResponse response = tenantService.onboardTenant(request);
+
+    assertThat(response.getRealm()).startsWith("acme-foods-");
+  }
+
+  @Test
+  void keycloakProvisioningFailurePropagatesInsteadOfReturningAPartialResponse() {
+    stubTenantSaveAssignsId();
+    when(sequenceGeneratorService.generateSequence(TenantEntity.SEQUENCE_NAME)).thenReturn(1L);
+    org.mockito.Mockito.doThrow(new IllegalStateException("Keycloak unavailable"))
+        .when(tenantKeycloakService)
+        .createRealm(any());
+
+    assertThatThrownBy(() -> tenantService.onboardTenant(basicRequest(PartnerTypeEnum.ECOSYSTEM_PARTNER)))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("Keycloak unavailable");
+
+    // The Tenant doc from the first save is left behind (an orphan), but no
+    // user/role-assignment work and no second save happen past the failure.
+    verify(tenantRepository, times(1)).save(any(TenantEntity.class));
+    verify(userClient, never()).createUser(any());
+  }
+
+  @Test
   void generatesTenantCodeFromSequenceWithZeroPaddingAndPrefix() {
     stubTenantSaveAssignsId();
     stubKeycloakAndDownstreamCalls("tenant-public", new ObjectId().toHexString());

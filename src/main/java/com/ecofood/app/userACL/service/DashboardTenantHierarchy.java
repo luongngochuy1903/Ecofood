@@ -43,11 +43,20 @@ public class DashboardTenantHierarchy {
     Map<String, PropositionTenantReference> refs = new LinkedHashMap<>();
     refs.put(root.id(), root);
     for (var ref : tenants.propositionReferences()) if (!ref.deleted()) refs.put(ref.id(), ref);
+    // Batch every Enterprise/Regional-Enterprise Tenant's dashboardChildEnterpriseIds
+    // lookup into one call instead of one per Tenant — each one otherwise re-scans
+    // the whole Enterprise collection on its own.
+    var enterpriseIds = refs.values().stream()
+        .filter(this::enterprise)
+        .map(PropositionTenantReference::enterpriseId)
+        .filter(Objects::nonNull)
+        .toList();
+    var dashboardChildrenByEnterpriseId = enterprises.dashboardChildEnterpriseIds(enterpriseIds);
     Map<String, Set<String>> children = new LinkedHashMap<>();
     for (var parent : refs.values()) {
       if (!enterprise(parent)) continue;
       Set<String> owned = parent.enterpriseId() == null ? Set.of()
-          : new HashSet<>(enterprises.dashboardChildEnterpriseIds(parent.enterpriseId()));
+          : new HashSet<>(dashboardChildrenByEnterpriseId.getOrDefault(parent.enterpriseId(), List.of()));
       for (var child : refs.values()) {
         if (parent.id().equals(child.id())) continue;
         boolean mt = child.relationships() != null && child.relationships().stream().anyMatch(r ->

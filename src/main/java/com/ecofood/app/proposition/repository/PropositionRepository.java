@@ -13,8 +13,8 @@ public interface PropositionRepository extends MongoRepository<PropositionEntity
 
     List<PropositionEntity> findByDeletedFalse();
 
-    /** Every Proposition sourced from this Product — a Proposition carries no product version of its own, only which Product it was created from. */
-    List<PropositionEntity> findByProductIdAndDeletedFalse(ObjectId productId);
+    /** Every Proposition that has this Product in its product list — callers must still filter plans[] by the matching productId themselves, since a Proposition can mix Plans from several Products. */
+    List<PropositionEntity> findByProductIdsContainingAndDeletedFalse(ObjectId productId);
 
     List<PropositionEntity>
             findByDefinitionDistributionPartnerIdsInOrDefinitionBrandIdInOrPlansTenantIdsIn(

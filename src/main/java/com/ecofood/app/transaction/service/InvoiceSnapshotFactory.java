@@ -53,7 +53,7 @@ public class InvoiceSnapshotFactory {
     if (definition.enterpriseProfitShare() == null || definition.platformProfitShare() == null
         || definition.distributionProfitShare() == null) missing.add("PROFIT_SHARE_MISSING");
     var accountingDate = receivedAt.atZone(ACCOUNTING_ZONE);
-    var productId = proposition.getProductId() == null ? null : proposition.getProductId().toHexString();
+    var productId = plan.getProductId() == null ? null : plan.getProductId().toHexString();
     var sourceProcessId = sourceProcessId(scope);
     return new InvoiceSnapshot(
         1, proposition.getIdAsString(), proposition.getRevision(), tenant,
@@ -80,7 +80,7 @@ public class InvoiceSnapshotFactory {
 
   /** Internal metadata only, after distribution authorization; Product Library roles do not gate sales. */
   private String sourceProcessId(PlanSaleAccess.Scope scope) {
-    var productId = scope.proposition().getProductId();
+    var productId = scope.plan().getProductId();
     var version = scope.plan().getProductVersion();
     if (productId == null || version == null) return null;
     var query = Query.query(Criteria.where("product_identifier").is(productId).and("version").is(version));

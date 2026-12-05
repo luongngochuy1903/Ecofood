@@ -42,6 +42,7 @@ class PlanSaleAccessTest {
         Plan.builder()
             .tenantIds(List.of(TENANT))
             .status(PlanStatusEnum.APPROVED)
+            .productId(new ObjectId(PRODUCT))
             .productVersion(1)
             .build();
     plan.setId(new ObjectId(PLAN));
@@ -49,7 +50,7 @@ class PlanSaleAccessTest {
         PropositionEntity.builder()
             .definition(d)
             .plans(List.of(plan))
-            .productId(new ObjectId(PRODUCT))
+            .productIds(List.of(new ObjectId(PRODUCT)))
             .build();
     p.setId(new ObjectId(PROP));
     when(repo.findById(new ObjectId(PROP))).thenReturn(Optional.of(p));

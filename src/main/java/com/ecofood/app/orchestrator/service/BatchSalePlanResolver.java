@@ -135,7 +135,16 @@ public class BatchSalePlanResolver {
     if (row == null || !row.isCreateCustomer() || invoiceHolder == null) return Optional.empty();
     Object raw = invoiceHolder.get("email");
     if (!(raw instanceof String email) || email.isBlank()) return Optional.empty();
-    return identity.matchByEmail(email);
+    var matched = identity.matchByEmail(email);
+    // Only a confirmed match gets synced — no match (or more than one)
+    // bypasses this entirely, same as the auto-link itself.
+    matched.ifPresent(customerId -> identity.syncProfileFromInvoiceHolder(
+        customerId, text(invoiceHolder.get("firstName")), text(invoiceHolder.get("lastName"))));
+    return matched;
+  }
+
+  private static String text(Object value) {
+    return value instanceof String s ? s : null;
   }
 
   /** The Plan's own name now lives on its cloned product process, not on the embedded Plan itself. */

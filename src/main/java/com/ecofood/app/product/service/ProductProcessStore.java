@@ -23,6 +23,20 @@ public class ProductProcessStore {
     Optional<ProductProcessEntity> current=processes.findByProductIdAndVersion(id,version);
     return current.map(this::hydrate).or(() -> legacyVersions.findByProductIdAndVersion(id,version).map(this::legacy));
   }
+  /**
+   * Same current-then-legacy resolution as {@link #findByProductIdAndVersion},
+   * batched into 2 queries total instead of up to 2 per id — used where many
+   * ids need resolving at once (e.g. a Proposition directory page's Plans).
+   */
+  public Map<ObjectId,ProductProcessEntity> findAllByProductIdAndVersion(Collection<ObjectId> ids,int version) {
+    if(ids.isEmpty())return Map.of();
+    Map<ObjectId,ProductProcessEntity> result=new HashMap<>();
+    for(ProductProcessEntity p:processes.findByProductIdInAndVersion(ids,version))result.put(p.getProductId(),hydrate(p));
+    List<ObjectId> missing=ids.stream().filter(id -> !result.containsKey(id)).toList();
+    if(!missing.isEmpty())
+      for(ProductVersionEntity v:legacyVersions.findByProductIdInAndVersion(missing,version))result.put(v.getProductId(),legacy(v));
+    return result;
+  }
   public List<ProductProcessEntity> findByProductIdOrderByVersionDesc(ObjectId id) {
     Map<Integer,ProductProcessEntity> result=new TreeMap<>(Comparator.reverseOrder());
     legacyVersions.findByProductIdOrderByVersionDesc(id).forEach(v -> result.put(v.getVersion(),legacy(v)));

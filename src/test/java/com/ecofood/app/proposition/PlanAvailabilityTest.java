@@ -59,6 +59,40 @@ class PlanAvailabilityTest {
     }
 
     @Test
+    void reasonDistinguishesEveryCauseAPlanIsNotSellable() {
+        var p = proposition();
+        var plan = plan();
+        p.setPlans(List.of(plan));
+        assertThat(PlanAvailability.reason(p, plan, now)).isEqualTo(PlanAvailability.Reason.ACTIVE);
+        p.setDeleted(true);
+        assertThat(PlanAvailability.reason(p, plan, now)).isEqualTo(PlanAvailability.Reason.PROPOSITION_DELETED);
+        p.setDeleted(false);
+        p.setDefinition(withDates(p.getDefinition(), now.plusSeconds(3_600), null));
+        assertThat(PlanAvailability.reason(p, plan, now)).isEqualTo(PlanAvailability.Reason.PROPOSITION_NOT_STARTED);
+        p.setDefinition(withDates(p.getDefinition(), null, now.minusSeconds(3_600)));
+        assertThat(PlanAvailability.reason(p, plan, now)).isEqualTo(PlanAvailability.Reason.PROPOSITION_ENDED);
+        p.setDefinition(withDates(p.getDefinition(), null, null));
+        plan.setDeleted(true);
+        assertThat(PlanAvailability.reason(p, plan, now)).isEqualTo(PlanAvailability.Reason.PLAN_DELETED);
+        plan.setDeleted(false);
+        plan.setStatus(PlanStatusEnum.PENDING_REVIEW);
+        assertThat(PlanAvailability.reason(p, plan, now)).isEqualTo(PlanAvailability.Reason.PLAN_NOT_APPROVED);
+        plan.setStatus(PlanStatusEnum.APPROVED);
+        var next = plan();
+        next.setPreviousVersionId(plan.getIdAsString());
+        next.setStatus(PlanStatusEnum.APPROVED);
+        p.setPlans(List.of(plan, next));
+        assertThat(PlanAvailability.reason(p, plan, now)).isEqualTo(PlanAvailability.Reason.PLAN_SUPERSEDED);
+    }
+
+    private PropositionDefinition withDates(PropositionDefinition d, Instant start, Instant end) {
+        return new PropositionDefinition(d.name(), d.description(), d.regionIds(), d.brandId(),
+                d.distributionPartnerIds(), d.currency(), start, end, d.expectRevenue(), d.expectMetrics(),
+                d.partnerMetrics(), d.enterpriseProfitShare(), d.platformProfitShare(),
+                d.distributionProfitShare(), d.allowedOverrides());
+    }
+
+    @Test
     void approvedSuccessorReplacesItsPreviousVersionImmediately() {
         var p = proposition();
         var old = plan();

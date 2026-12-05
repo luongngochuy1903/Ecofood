@@ -65,7 +65,7 @@
 		<dependency>
 			<groupId>com.ecofood</groupId>
 			<artifactId>core</artifactId>
-			<version>1.1.13</version>
+			<version>1.1.14</version>
 		</dependency>
 		<!-- Tenant logo / product image uploads land here (shared public-read
 		     container) — see AzureBlobConfig and file.service.FileStorageService. -->

@@ -2,13 +2,17 @@ package com.ecofood.app.proposition.service;
 
 import com.ecofood.app.proposition.entity.*;
 import com.ecofood.app.proposition.repository.PropositionRepository;
+import com.ecofood.core.client.CoreProductProcessClient;
 import com.ecofood.core.client.CoreProductQueryClient;
 import com.ecofood.core.dto.*;
 import com.ecofood.core.enums.*;
 import com.ecofood.core.service.PropositionQueryService;
 import java.util.*;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.bson.types.ObjectId;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -16,15 +20,19 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 public class PropositionQueryServiceImpl implements PropositionQueryService {
+    private static final Logger log = LoggerFactory.getLogger(PropositionQueryServiceImpl.class);
+
     private final PropositionRepository repository;
     private final PropositionAccess access;
     private final PropositionMapper mapper;
     private final PropositionParties parties;
     private final PropositionCurrencies currencies;
     private final CoreProductQueryClient products;
+    private final CoreProductProcessClient productProcesses;
 
     @Override
     public Page<PropositionResponse> list(String search, Pageable page) {
+        long t0 = System.nanoTime();
         var actor = access.current();
         page(page);
         var scope = List.copyOf(actor.readScope());
@@ -37,6 +45,7 @@ public class PropositionQueryServiceImpl implements PropositionQueryService {
                                 : repository
                                         .findByDefinitionDistributionPartnerIdsInOrDefinitionBrandIdInOrPlansTenantIdsIn(
                                                 scope, scope, scope);
+        long t1 = System.nanoTime();
         var needle = search == null ? "" : search.trim().toLowerCase(Locale.ROOT);
         var result =
                 candidates.stream()
@@ -54,12 +63,60 @@ public class PropositionQueryServiceImpl implements PropositionQueryService {
                                                 Comparator.nullsLast(Comparator.reverseOrder()))
                                         .thenComparing(PropositionEntity::getIdAsString))
                         .toList();
+        long t2 = System.nanoTime();
         int from = (int) Math.min(page.getOffset(), result.size()),
                 to = Math.min(from + page.getPageSize(), result.size());
-        return new PageImpl<>(
-                result.subList(from, to).stream().map(p -> mapper.response(p, actor)).toList(),
-                page,
-                result.size());
+        var pageRows = result.subList(from, to);
+        // Batch-resolve every Plan's content in 2 queries total instead of one
+        // CoreProductProcessClient.get() call per Plan — a list page can hold
+        // many Propositions, each with several Plans. Fetches a plan's
+        // content even where it ends up not being visible to this actor;
+        // harmless over-fetch, simpler than threading visibility through here.
+        var planIds =
+                pageRows.stream()
+                        .flatMap(p -> p.getPlans().stream())
+                        .map(Plan::getIdAsString)
+                        .toList();
+        var contentByPlanId = productProcesses.getAll(planIds);
+        long t3 = System.nanoTime();
+        // Batch-resolve each distinct owner Tenant's eligible distribution
+        // partners once per request instead of once per Proposition —
+        // PropositionParties.directoryPartners() fetches every Tenant, then
+        // one more scope query per Tenant, so repeating it per Proposition on
+        // a page is the dominant cost of this endpoint otherwise.
+        var directoryPartnersByOwnerId =
+                pageRows.stream()
+                        .map(p -> p.getOwningTenantId().toHexString())
+                        .distinct()
+                        .collect(
+                                Collectors.toMap(
+                                        ownerId -> ownerId, parties::directoryPartnersForOwner));
+        long t4 = System.nanoTime();
+        var content =
+                pageRows.stream()
+                        .map(p -> mapper.response(p, actor, contentByPlanId, directoryPartnersByOwnerId))
+                        .toList();
+        long t5 = System.nanoTime();
+        log.info(
+                "Proposition list timing: candidates={}ms (n={}) filter+sort={}ms (n={}) "
+                        + "planContentBatch={}ms (plans={}) directoryPartnersBatch={}ms (owners={}) "
+                        + "mapping={}ms (rows={}) total={}ms",
+                ms(t0, t1),
+                candidates.size(),
+                ms(t1, t2),
+                result.size(),
+                ms(t2, t3),
+                planIds.size(),
+                ms(t3, t4),
+                directoryPartnersByOwnerId.size(),
+                ms(t4, t5),
+                pageRows.size(),
+                ms(t0, t5));
+        return new PageImpl<>(content, page, result.size());
+    }
+
+    private static long ms(long fromNanos, long toNanos) {
+        return (toNanos - fromNanos) / 1_000_000;
     }
 
     @Override

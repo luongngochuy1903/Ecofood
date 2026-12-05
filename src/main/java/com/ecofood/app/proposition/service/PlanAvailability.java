@@ -14,15 +14,34 @@ public final class PlanAvailability {
     }
 
     public static boolean active(PropositionEntity p, Plan plan, Instant now) {
-        if (!propositionActive(p, now)
-                || Boolean.TRUE.equals(plan.getDeleted())
-                || plan.getStatus() != PlanStatusEnum.APPROVED) return false;
-        return p.getPlans().stream()
-                .noneMatch(
+        return reason(p, plan, now) == Reason.ACTIVE;
+    }
+
+    /** Distinguishes exactly why a Plan isn't sellable right now — see PlanSaleAccess.active's per-reason message. */
+    public enum Reason {
+        ACTIVE,
+        PROPOSITION_DELETED,
+        PROPOSITION_NOT_STARTED,
+        PROPOSITION_ENDED,
+        PLAN_DELETED,
+        PLAN_NOT_APPROVED,
+        PLAN_SUPERSEDED,
+    }
+
+    public static Reason reason(PropositionEntity p, Plan plan, Instant now) {
+        if (Boolean.TRUE.equals(p.getDeleted())) return Reason.PROPOSITION_DELETED;
+        var d = p.getDefinition();
+        if (d.startDate() != null && now.isBefore(d.startDate())) return Reason.PROPOSITION_NOT_STARTED;
+        if (d.endDate() != null && !now.isBefore(d.endDate())) return Reason.PROPOSITION_ENDED;
+        if (Boolean.TRUE.equals(plan.getDeleted())) return Reason.PLAN_DELETED;
+        if (plan.getStatus() != PlanStatusEnum.APPROVED) return Reason.PLAN_NOT_APPROVED;
+        boolean superseded = p.getPlans().stream()
+                .anyMatch(
                         next ->
                                 !Boolean.TRUE.equals(next.getDeleted())
                                         && next.getStatus() == PlanStatusEnum.APPROVED
                                         && plan.getIdAsString().equals(next.getPreviousVersionId()));
+        return superseded ? Reason.PLAN_SUPERSEDED : Reason.ACTIVE;
     }
 
     private static boolean within(Instant start, Instant end, Instant now) {

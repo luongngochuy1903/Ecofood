@@ -12,11 +12,14 @@ import com.ecofood.core.service.DashboardQueryService;
 import java.time.LocalDate;
 import java.util.*;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 @Service @RequiredArgsConstructor
 public class DashboardServiceImpl implements DashboardQueryService {
+  private static final Logger log = LoggerFactory.getLogger(DashboardServiceImpl.class);
   private static final AccessEntityTypeEnum BUSINESS = AccessEntityTypeEnum.BUSINESS_DASHBOARD;
   private final DashboardAccess access;
   private final DashboardData data;
@@ -37,30 +40,50 @@ public class DashboardServiceImpl implements DashboardQueryService {
       throw DashboardAccess.error(HttpStatus.BAD_REQUEST, "Select at least one Tenant; use tenantIds or tenantId, not both");
   }
   private Context context(Selection s) {
+    long t0 = System.nanoTime();
     validate(s);
     Map<String, DashboardActor> actors = new LinkedHashMap<>();
     boolean propositionTarget = false;
+    int scopedTenantsCalls = 0;
+    long scopedTenantsNanos = 0;
     if (s.tenantIds() == null) {
+      long callStart = System.nanoTime();
       var scope = access.scopedTenants(BUSINESS, s.tenantId());
+      scopedTenantsNanos += System.nanoTime() - callStart; scopedTenantsCalls++;
       scope.forEach(a -> actors.put(a.tenant().id(), a));
       propositionTarget = enterpriseRoot(s.tenantId(), scope);
     }
     else for (String id : s.tenantIds()) {
+      long callStart = System.nanoTime();
       var scope = access.scopedTenants(BUSINESS, id);
+      scopedTenantsNanos += System.nanoTime() - callStart; scopedTenantsCalls++;
       if (scope.isEmpty()) throw DashboardAccess.denied();
       for (var actor : scope) actors.merge(actor.tenant().id(), actor, DashboardServiceImpl::mergeActor);
       propositionTarget |= enterpriseRoot(id, scope);
     }
+    long t1 = System.nanoTime();
     // Authorize every selected Tenant before reading any Proposition data.
     Map<String, DashboardProposition> propositions = new LinkedHashMap<>();
     Set<String> tenants = new LinkedHashSet<>();
+    int dataPropositionsCalls = 0;
+    long dataPropositionsNanos = 0;
     for (var actor : actors.values()) {
       tenants.add(actor.tenant().id());
       if (actor.tenantScope().isEmpty()) continue;
-      for (var p : data.propositions(actor)) {
+      long callStart = System.nanoTime();
+      var actorPropositions = data.propositions(actor);
+      dataPropositionsNanos += System.nanoTime() - callStart; dataPropositionsCalls++;
+      for (var p : actorPropositions) {
         if (s.propositionId() == null || s.propositionId().equals(p.id())) propositions.merge(p.id(), p, DashboardServiceImpl::merge);
       }
     }
+    long t2 = System.nanoTime();
+    log.info(
+        "Dashboard context timing: scopedTenants={}ms (calls={}, tenantIds={}) "
+            + "dataPropositions={}ms (calls={}, propositions={}) total={}ms",
+        scopedTenantsNanos / 1_000_000, scopedTenantsCalls, s.tenantIds() == null ? 1 : s.tenantIds().size(),
+        dataPropositionsNanos / 1_000_000, dataPropositionsCalls, propositions.size(),
+        ms(t0, t2));
     return new Context(Set.copyOf(tenants), List.copyOf(propositions.values()), propositionTarget);
   }
   /**
@@ -108,15 +131,28 @@ public class DashboardServiceImpl implements DashboardQueryService {
   }
   @Override public Comparison comparison(Selection s) { return new Comparison(summary(s), List.of(), List.of()); }
   @Override public Filters filters() {
+    long t0 = System.nanoTime();
     var session = access.current();
-    var options = access.tenantOptions(BUSINESS);
+    // tenantOptions and selectableTenants both evaluate the same Tenant
+    // hierarchy (DAR edges, per-intermediate-Tenant member lookups) — calling
+    // each separately pays for that walk twice; this does it once for both.
+    var tenantAccess = access.tenantOptionsAndSelectable(BUSINESS);
+    var options = tenantAccess.tenantOptions();
+    long t1 = System.nanoTime();
     var actors = options.stream().filter(a -> !a.tenantScope().isEmpty()).toList();
     Map<String, DashboardProposition> props = new LinkedHashMap<>();
     Map<String, Set<String>> propTenants = new HashMap<>();
-    for (var actor : actors) for (var p : data.propositions(actor)) {
-      props.merge(p.id(), p, DashboardServiceImpl::merge);
-      propTenants.computeIfAbsent(p.id(), ignored -> new TreeSet<>()).add(actor.tenant().id());
+    long dataPropositionsNanos = 0;
+    for (var actor : actors) {
+      long callStart = System.nanoTime();
+      var actorPropositions = data.propositions(actor);
+      dataPropositionsNanos += System.nanoTime() - callStart;
+      for (var p : actorPropositions) {
+        props.merge(p.id(), p, DashboardServiceImpl::merge);
+        propTenants.computeIfAbsent(p.id(), ignored -> new TreeSet<>()).add(actor.tenant().id());
+      }
     }
+    long t2 = System.nanoTime();
     Set<String> currencies = new TreeSet<>(); Set<Integer> years = new TreeSet<>();
     years.add(LocalDate.now().getYear());
     for (var p : props.values()) {
@@ -126,8 +162,20 @@ public class DashboardServiceImpl implements DashboardQueryService {
         if (row.year() != null) years.add(row.year());
       }
     }
-    return new Filters(session.tenant().id(), access.selectableTenants(BUSINESS),
+    var selectableTenants = tenantAccess.selectableTenants();
+    long t3 = System.nanoTime();
+    log.info(
+        "Dashboard filters timing: tenantOptionsAndSelectable={}ms (options={}, actors={}) "
+            + "propositionsLoop={}ms (ofWhichDataPropositionsCalls={}ms, propositions={}) "
+            + "currenciesAndYears={}ms total={}ms",
+        ms(t0, t1), options.size(), actors.size(),
+        ms(t1, t2), dataPropositionsNanos / 1_000_000, props.size(),
+        ms(t2, t3), ms(t0, t3));
+    return new Filters(session.tenant().id(), selectableTenants,
         props.values().stream().map(p -> new PropositionOption(p.id(), p.name(), List.copyOf(propTenants.get(p.id())), p.currency(), false)).toList(),
         List.copyOf(currencies), List.copyOf(years), false, false);
+  }
+  private static long ms(long fromNanos, long toNanos) {
+    return (toNanos - fromNanos) / 1_000_000;
   }
 }

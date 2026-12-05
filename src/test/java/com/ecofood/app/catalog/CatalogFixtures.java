@@ -67,7 +67,7 @@ final class CatalogFixtures {
   CatalogFixtures() throws Exception {
     db=new AtomicCatalogMongo(); when(access.current()).thenReturn(actor); when(access.publisher(USER,A)).thenReturn(actor);
     when(tenants.propositionReference(A)).thenReturn(tenant(A,PartnerTypeEnum.ECOSYSTEM_PARTNER)); when(tenants.propositionReference(B)).thenReturn(tenant(B,PartnerTypeEnum.ECOSYSTEM_PARTNER)); when(tenants.propositionReference(C)).thenReturn(tenant(C,PartnerTypeEnum.ECOSYSTEM_PARTNER));
-    proposition=new PropositionEntity(); proposition.setId(new ObjectId(PROP)); proposition.setEnterpriseId(new ObjectId(ENTERPRISE)); proposition.setOwningTenantId(new ObjectId(OWNER)); proposition.setProductId(new ObjectId(PRODUCT));
+    proposition=new PropositionEntity(); proposition.setId(new ObjectId(PROP)); proposition.setEnterpriseId(new ObjectId(ENTERPRISE)); proposition.setOwningTenantId(new ObjectId(OWNER)); proposition.setProductIds(List.of(new ObjectId(PRODUCT)));
     proposition.setDefinition(new PropositionDefinition("Proposition","Description",List.of("VN"),null,List.of(A,B,C),"USD",null,null,null,List.of(),List.of(),new BigDecimal("60"),new BigDecimal("10"),new BigDecimal("30"),Set.of()));
     proposition.setPlans(List.of(plan(PLAN1,List.of(A,B),db),plan(PLAN2,List.of(A,C),db)));
     when(propositions.findById(new ObjectId(PROP))).thenAnswer(ignored->Optional.of(proposition));
@@ -105,7 +105,7 @@ final class CatalogFixtures {
    * Product's own process/attributes, so the fixture just inserts them.
    */
   static Plan plan(String id,List<String> tenants,AtomicCatalogMongo db) {
-    var plan=new Plan(); plan.setId(new ObjectId(id)); plan.setVersion(1); plan.setProductVersion(4); plan.setTenantIds(tenants); plan.setStatus(PlanStatusEnum.APPROVED);
+    var plan=new Plan(); plan.setId(new ObjectId(id)); plan.setVersion(1); plan.setProductId(new ObjectId(PRODUCT)); plan.setProductVersion(4); plan.setTenantIds(tenants); plan.setStatus(PlanStatusEnum.APPROVED);
     var defId=new ObjectId(); var costId=new ObjectId();
     var process=new ProductProcessEntity(); process.setId(new ObjectId()); process.setProductId(plan.getId()); process.setVersion(1); process.setRevision(0L);
     process.setStatus(ProductStatusEnum.DRAFT);

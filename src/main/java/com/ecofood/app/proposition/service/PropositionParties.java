@@ -84,8 +84,26 @@ public class PropositionParties {
 
     public List<PropositionTenantReference> eligible(PropositionEntity p) {
         var owner = tenants.propositionReference(p.getOwningTenantId().toHexString());
-        return directoryPartners(owner).stream()
+        return eligible(p, directoryPartners(owner));
+    }
+
+    /**
+     * Same filtering as {@link #eligible(PropositionEntity)}, but against an
+     * already-resolved directory instead of resolving the owner's directory
+     * itself — directoryPartners() is expensive (fetches every Tenant, then
+     * one more scope query per Tenant), so a caller mapping many
+     * Propositions at once should resolve it once per distinct owner tenant
+     * (see {@link #directoryPartnersForOwner}) and reuse it here instead of
+     * repeating that work per Proposition.
+     */
+    public List<PropositionTenantReference> eligible(
+            PropositionEntity p, List<PropositionTenantReference> directoryPartners) {
+        return directoryPartners.stream()
                 .filter(t -> p.getDefinition().distributionPartnerIds().contains(t.id()))
                 .toList();
+    }
+
+    public List<PropositionTenantReference> directoryPartnersForOwner(String ownerId) {
+        return directoryPartners(tenants.propositionReference(ownerId));
     }
 }

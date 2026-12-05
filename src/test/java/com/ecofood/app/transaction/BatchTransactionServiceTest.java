@@ -85,6 +85,16 @@ class BatchTransactionServiceTest {
     var response=service.submit("tenant","seller",request(new Receipt(null,List.of(item("BAD",2))),new Receipt(null,List.of(item("A",1)))));
     assertEquals("REJECTED",response.transaction().invoices().get(0).result());assertEquals(1,invoices.size());assertEquals(1,events.size());
   }
+  @Test void responseStatusExceptionsSurfaceTheirOwnReasonInsteadOfAGenericMessage() {
+    when(plans.resolve(anyString(),anyString(),anyInt(),argThat(i->i!=null&&"NOT_STARTED".equals(i.planId())),any()))
+        .thenThrow(new org.springframework.web.server.ResponseStatusException(
+            org.springframework.http.HttpStatus.CONFLICT, "Proposition is not yet effective"));
+    var response=service.submit("tenant","seller",request(new Receipt(null,List.of(item("NOT_STARTED",1)))));
+    var result=response.transaction().invoices().get(0);
+    assertEquals("REJECTED",result.result());
+    assertEquals("INVOICE_409",result.error().code());
+    assertEquals("Proposition is not yet effective",result.error().message());
+  }
   @Test void mixedCurrencyReceiptAndScopeViolationCannotProduceAnInvoice() {
     var response=service.submit("tenant","seller",request(new Receipt(null,List.of(item("A",1),item("USD",1)))));
     assertEquals("REJECTED",response.transaction().invoices().get(0).result());assertTrue(invoices.isEmpty());assertTrue(events.isEmpty());verifyNoInteractions(confirmations);

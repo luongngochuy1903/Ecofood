@@ -15,7 +15,10 @@ import org.springframework.data.mongodb.core.mapping.Document;
 @Builder
 @Document(collection = "proposition")
 public class PropositionEntity extends BaseEntity {
-    private ObjectId enterpriseId, owningTenantId, productId;
+    private ObjectId enterpriseId, owningTenantId;
+    /** The set of Products this Proposition's Plans may be cloned from — additive only, see PropositionServiceImpl.addProduct. */
+    @Builder.Default
+    private List<ObjectId> productIds = List.of();
     private String enterpriseName;
     private PropositionDefinition definition;
 
