@@ -48,6 +48,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.bson.types.ObjectId;
@@ -56,12 +57,16 @@ import org.keycloak.common.enums.SslRequired;
 import org.keycloak.representations.idm.ClientRepresentation;
 import org.keycloak.representations.idm.ProtocolMapperRepresentation;
 import org.keycloak.representations.idm.RealmRepresentation;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Orchestrates tenant onboarding: create the Keycloak realm + public
@@ -74,6 +79,8 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 public class TenantServiceImpl implements TenantService {
+
+  private static final Logger log = LoggerFactory.getLogger(TenantServiceImpl.class);
 
   private static final int TENANT_CODE_LENGTH = 4;
   private static final String TENANT_CODE_PREFIX = "TE";
@@ -129,6 +136,7 @@ public class TenantServiceImpl implements TenantService {
 
   @Override
   public TenantOnboardResponse onboardTenant(TenantOnboardRequest request) {
+    long t0 = System.nanoTime();
     // ECO is the platform admin tenant — not scoped to any Enterprise/
     // Master/Tenant hierarchy (see PartnerTypeEnum.ECO javadoc). It is meant
     // to be the very first tenant ever onboarded, and exactly one may ever
@@ -137,6 +145,28 @@ public class TenantServiceImpl implements TenantService {
     if (request.getPartnerTypeCode() == PartnerTypeEnum.ECO
         && tenantRepository.existsByPartnerTypePartnerTypeCode(PartnerTypeEnum.ECO.name())) {
       throw new IllegalStateException("An ECO tenant already exists — only one may ever be onboarded");
+    }
+
+    // Guards against a client retry after a timed-out request re-running this
+    // whole (slow, non-transactional) flow from scratch: without this, a
+    // retry doesn't hit a clean conflict, it creates a duplicate sibling
+    // Tenant + a duplicate Keycloak realm for the same domainUrl. A timeout
+    // doesn't stop the server from finishing the original request either, so
+    // this only blocks a true re-submission, not the original call.
+    //
+    // Only a tenant that actually finished Keycloak provisioning (realm set)
+    // counts as "already onboarded" here — the first tenantRepository.save()
+    // below happens BEFORE Keycloak realm/client creation, so a prior attempt
+    // that failed partway through (e.g. Keycloak rejected the realm) leaves
+    // an orphaned, realm-less Tenant document. Treating that as a conflict
+    // would permanently block every future retry for that domainUrl even
+    // though nothing was actually provisioned.
+    if (request.getDomainUrl() != null && !request.getDomainUrl().isBlank()) {
+      var existing = tenantRepository.findByDomainUrl(request.getDomainUrl());
+      if (existing.isPresent() && existing.get().getRealm() != null && !existing.get().getRealm().isBlank()) {
+        throw new ResponseStatusException(
+            HttpStatus.CONFLICT, "A tenant for domainUrl=" + request.getDomainUrl() + " already exists");
+      }
     }
 
     // Matches DCMP's real split, confirmed by reading Service_Tenant's
@@ -171,6 +201,7 @@ public class TenantServiceImpl implements TenantService {
             .contact(mapContact(request.getContact()))
             .build();
     tenantRepository.save(tenant);
+    long t1 = System.nanoTime();
 
     String tenantId = tenant.getIdAsString();
     String shortId = tenantId.substring(0, 8);
@@ -192,12 +223,25 @@ public class TenantServiceImpl implements TenantService {
       linkSubTenantOntoMaster(masterTenant, tenant);
     } else {
       realmName = slugify(request.getTenantName()) + "-" + shortId;
-      tenantKeycloakService.createRealm(buildRealm(realmName, request.getTenantName()));
+      try {
+        tenantKeycloakService.createRealm(buildRealm(realmName, request.getTenantName()));
 
-      RealmResource realmResource = tenantKeycloakService.realm(realmName);
-      clientId = tenantKeycloakService.createClient(realmResource, buildPublicClient(tenantId, request.getDomainUrl()));
-      tenantKeycloakService.relaxUserProfile(realmResource);
+        RealmResource realmResource = tenantKeycloakService.realm(realmName);
+        clientId = tenantKeycloakService.createClient(realmResource, buildPublicClient(tenantId, request.getDomainUrl()));
+        tenantKeycloakService.relaxUserProfile(realmResource);
+      } catch (RuntimeException keycloakFailure) {
+        // The Tenant document saved above (tenantId) is now an orphan — no
+        // realm/clientId was ever set on it, so it won't trip the
+        // domainUrl conflict guard on a later retry, but it's still dead
+        // weight in Mongo until someone cleans it up.
+        log.error(
+            "Tenant onboarding failed during Keycloak realm/client provisioning: tenantId={} "
+                + "attemptedRealm={} domainUrl={}",
+            tenantId, realmName, request.getDomainUrl(), keycloakFailure);
+        throw keycloakFailure;
+      }
     }
+    long t2 = System.nanoTime();
 
     tenant.setRealm(realmName);
     tenant.setClientId(clientId);
@@ -225,6 +269,7 @@ public class TenantServiceImpl implements TenantService {
     }
 
     tenantRepository.save(tenant);
+    long t3 = System.nanoTime();
 
     // Onboarding's first user is always the tenant's own admin/owner —
     // hardcoded here rather than left to UserServiceImpl's default fallback.
@@ -247,18 +292,29 @@ public class TenantServiceImpl implements TenantService {
             .tenantAssignments(List.of(assignment))
             .build();
     UserResponse user = userClient.createUser(userRequest);
+    long t4 = System.nanoTime();
 
     // Onboarding's own first user always gets an admin-tier role, picked by
     // the new tenant's partnerType — a project-specific rule (not DCMP-
     // sourced, see PartnerTypeEnum/UserRoleAssignmentServiceImpl javadoc).
     userRoleAssignmentClient.assignRoleForOnboarding(
         new ObjectId(user.getUserId()), tenant.getId(), request.getPartnerTypeCode());
+    long t5 = System.nanoTime();
 
-    // Forces the new realm's JWKS to be fetched now, during onboarding's own
-    // already-slow request, instead of leaving the first post-onboarding
-    // /auth/exchange call to pay that cold-fetch network round-trip itself
-    // (see KeycloakTokenVerifier.warmUp javadoc). Best-effort — never throws.
-    keycloakTokenVerifier.warmUp(realmName);
+    // Forces the new realm's JWKS to be fetched soon after onboarding instead
+    // of leaving the first post-onboarding /auth/exchange call to pay that
+    // cold-fetch network round-trip itself (see KeycloakTokenVerifier.warmUp
+    // javadoc). Best-effort — never throws — so it's dispatched off the
+    // response path rather than awaited: it was pure overhead on every
+    // onboarding request for a benefit the caller never waits on anyway.
+    CompletableFuture.runAsync(() -> keycloakTokenVerifier.warmUp(realmName));
+    long t6 = System.nanoTime();
+
+    log.info(
+        "Tenant onboarding timing: save#1={}ms keycloak/realm={}ms enterprise+save#2={}ms "
+            + "userCreate={}ms roleAssign={}ms warmupDispatch={}ms total={}ms tenantId={} realm={}",
+        ms(t0, t1), ms(t1, t2), ms(t2, t3), ms(t3, t4), ms(t4, t5), ms(t5, t6), ms(t0, t6),
+        tenantId, realmName);
 
     return TenantOnboardResponse.builder()
         .tenantId(tenantId)
@@ -267,6 +323,10 @@ public class TenantServiceImpl implements TenantService {
         .clientId(clientId)
         .user(user)
         .build();
+  }
+
+  private static long ms(long fromNanos, long toNanos) {
+    return (toNanos - fromNanos) / 1_000_000;
   }
 
   @Override
