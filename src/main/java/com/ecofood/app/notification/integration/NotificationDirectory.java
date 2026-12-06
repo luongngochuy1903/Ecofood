@@ -28,6 +28,21 @@ public class NotificationDirectory {
     UserEntity user = mongo.findById(new ObjectId(id), UserEntity.class);
     return belongs(user, tenant) ? user : null;
   }
+  /** Display names for the given user ids within a tenant; deleted users keep their name for history. */
+  public Map<String, String> displayNames(Collection<String> ids, String tenant) {
+    var objectIds = ids.stream().filter(ObjectId::isValid).map(ObjectId::new).distinct().toList();
+    if (objectIds.isEmpty()) return Map.of();
+    var query = Query.query(Criteria.where("_id").in(objectIds).and("partyRelationships").elemMatch(
+        Criteria.where("relationshipTypeCode").is(TENANT_RELATION).and("toPartyId").is(new ObjectId(tenant))));
+    query.fields().include("firstName").include("lastName").include("username");
+    var names = new HashMap<String, String>();
+    for (var user : mongo.find(query, UserEntity.class)) {
+      String full = (Objects.toString(user.getFirstName(), "") + " " + Objects.toString(user.getLastName(), "")).trim();
+      String name = full.isEmpty() ? Objects.toString(user.getUsername(), "").trim() : full;
+      if (!name.isEmpty()) names.put(user.getIdAsString(), name);
+    }
+    return names;
+  }
   public List<UserEntity> users(String tenant) {
     return mongo.find(Query.query(Criteria.where("deleted").ne(true).and("partyRelationships").elemMatch(
         Criteria.where("relationshipTypeCode").is(TENANT_RELATION).and("toPartyId").is(new ObjectId(tenant)))), UserEntity.class);
