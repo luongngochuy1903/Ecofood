@@ -18,7 +18,7 @@ class NotificationIndexTest {
     var mongo = mock(MongoTemplate.class); var notices = mock(IndexOperations.class); var rules = mock(IndexOperations.class); var events = mock(IndexOperations.class);
     when(mongo.indexOps(Notification.class)).thenReturn(notices); when(mongo.indexOps(NotificationRule.class)).thenReturn(rules); when(mongo.indexOps(Submission.class)).thenReturn(events);
     new NotificationMongoConfig().notificationIndexes(mongo).run(null);
-    var captor = ArgumentCaptor.forClass(IndexDefinition.class); verify(notices, times(3)).createIndex(captor.capture());
+    var captor = ArgumentCaptor.forClass(IndexDefinition.class); verify(notices, times(4)).createIndex(captor.capture());
     var unique = captor.getAllValues().stream().filter(i -> Boolean.TRUE.equals(i.getIndexOptions().getBoolean("unique"))).findFirst().orElseThrow();
     assertEquals(List.of("submissionId", "ruleId", "sendTo", "channel"), List.copyOf(unique.getIndexKeys().keySet()));
     var eventIndex = ArgumentCaptor.forClass(IndexDefinition.class); verify(events).createIndex(eventIndex.capture());

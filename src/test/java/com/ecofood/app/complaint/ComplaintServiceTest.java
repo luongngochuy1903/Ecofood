@@ -113,98 +113,22 @@ class ComplaintServiceTest {
     assertEquals("Complaint storage constraint conflict; check complaint collection indexes",error.getReason());
     assertTrue(db.rows(Submission.class).isEmpty());
   }
-  @Test void fourthComplaintIsRejectedButIdenticalRetryStillReturnsExistingComplaint() {
-    submit(); submit(); var input=input(ComplaintTypeEnum.ECOSYSTEM); var third=service.create(input);
-    var error=assertThrows(ResponseStatusException.class,()->service.create(input(ComplaintTypeEnum.ECOSYSTEM)));
-    assertEquals(HttpStatus.TOO_MANY_REQUESTS,error.getStatusCode());
-    assertEquals(third.getId(),service.create(input).getId());
-    assertEquals(3,db.rows(Complaint.class).size()); assertEquals(3,db.rows(Submission.class).size());
-    when(customers.current()).thenReturn(new CustomerAccess.Actor(OTHER,TENANT,null));
-    assertNotNull(service.create(input(ComplaintTypeEnum.ECOSYSTEM)));
+  @Test void customerHasNoActiveComplaintLimitAndRetryStaysIdempotent() {
+    for(int i=0;i<5;i++) submit();
+    var request=input(ComplaintTypeEnum.ECOSYSTEM); var sixth=service.create(request);
+    assertEquals(sixth.getId(),service.create(request).getId());
+    assertEquals(6,db.rows(Complaint.class).size()); assertEquals(6,db.rows(Submission.class).size());
   }
-  @Test void historicalCompletedComplaintDoesNotConsumeCapacityAndActiveLegacyRowsStillCount() {
-    var first=submit(); db.raw(Complaint.class,first.getId()).remove("customerComplaintSlot");
-    db.raw(Complaint.class,first.getId()).put("status","CLOSED");
-    var second=submit(); var third=submit();
-    assertEquals(1,second.getCustomerComplaintSlot()); assertEquals(2,third.getCustomerComplaintSlot());
-    db.raw(Complaint.class,third.getId()).remove("customerComplaintSlot");
-    var fourth=submit(); assertEquals(2,fourth.getCustomerComplaintSlot());
-    var error=assertThrows(ResponseStatusException.class,()->service.create(input(ComplaintTypeEnum.ECOSYSTEM)));
-    assertEquals(HttpStatus.TOO_MANY_REQUESTS,error.getStatusCode());
-    assertEquals(4,db.rows(Complaint.class).size());
-  }
-  @Test void resolvedAndClosedComplaintsReleaseSlotsWhilePreservingHistoryAndIdempotency() {
-    var original=input(ComplaintTypeEnum.TENANT); var first=service.create(original); var second=submit(); var third=submit();
-    first=action(action(first,"accept",null),"transition",ComplaintStatusEnum.RESOLVED);
-    second=action(action(second,"accept",null),"transition",ComplaintStatusEnum.RESOLVED);
-    assertNull(first.getCustomerComplaintSlot()); assertNull(second.getCustomerComplaintSlot());
-    var fourth=submit(); var fifth=submit();
-    assertEquals(Set.of(1,2,3),Set.of(third.getCustomerComplaintSlot(),fourth.getCustomerComplaintSlot(),fifth.getCustomerComplaintSlot()));
-    first=action(first,"transition",ComplaintStatusEnum.CLOSED);
-    assertEquals(ComplaintStatusEnum.CLOSED,db.findByIdForTest(first.getId()).getStatus());
-    assertEquals(4,db.findByIdForTest(first.getId()).getEvents().size());
-    assertEquals(first.getId(),service.create(original).getId());
-    assertThrows(ResponseStatusException.class,()->submit());
-    assertEquals(5,db.rows(Complaint.class).size());
-    assertEquals(fourth.getCustomerComplaintSlot(),db.findByIdForTest(fourth.getId()).getCustomerComplaintSlot());
-  }
-  @Test void existingCompletedSlotsAreReleasedLazilyForTheirOwnAccountOnly() {
-    var first=submit(); var second=submit(); var active=submit();
-    db.raw(Complaint.class,first.getId()).put("status","RESOLVED");
-    db.raw(Complaint.class,second.getId()).put("status","CLOSED");
-    when(customers.current()).thenReturn(new CustomerAccess.Actor(OTHER,TENANT,null));
-    var other=service.create(input(ComplaintTypeEnum.ECOSYSTEM));
-    when(customers.current()).thenReturn(new CustomerAccess.Actor(USER,TENANT,null));
-    var fourth=submit(); var fifth=submit();
-    assertNull(db.findByIdForTest(first.getId()).getCustomerComplaintSlot());
-    assertNull(db.findByIdForTest(second.getId()).getCustomerComplaintSlot());
-    assertNotNull(db.findByIdForTest(other.getId()).getCustomerComplaintSlot());
-    assertNotNull(active.getCustomerComplaintSlot()); assertNotNull(fourth); assertNotNull(fifth);
-    assertThrows(ResponseStatusException.class,()->submit());
-  }
-  @Test void allThreeUnfinishedStatusesCountTowardTheSameAccountLimit() {
-    var first=submit(); var second=submit(); submit();
-    action(first,"accept",null);
-    action(action(second,"accept",null),"transition",ComplaintStatusEnum.WAITING_REPORTER);
-    var error=assertThrows(ResponseStatusException.class,()->submit());
-    assertEquals(HttpStatus.TOO_MANY_REQUESTS,error.getStatusCode());
-    assertTrue(error.getReason().contains("3 active complaints"));
-  }
-  @Test void simultaneousSubmissionsAfterResolutionCannotOverfillReleasedCapacity() throws Exception {
-    var first=submit(); var second=submit(); submit();
-    action(action(first,"accept",null),"transition",ComplaintStatusEnum.RESOLVED);
-    action(action(second,"accept",null),"transition",ComplaintStatusEnum.RESOLVED);
-    var pool=Executors.newFixedThreadPool(8); var start=new CountDownLatch(1);
-    try {
-      List<Future<Boolean>> results=new ArrayList<>();
-      for(int i=0;i<8;i++) results.add(pool.submit(()->{
-        start.await();
-        try { submit(); return true; }
-        catch(ResponseStatusException error) { assertEquals(HttpStatus.TOO_MANY_REQUESTS,error.getStatusCode()); return false; }
-      }));
-      start.countDown(); int accepted=0; for(var result:results) if(result.get()) accepted++;
-      assertEquals(2,accepted); assertEquals(5,db.rows(Complaint.class).size());
-      assertEquals(7,db.rows(Submission.class).size());
-    } finally { pool.shutdownNow(); }
-  }
-  @Test void knownQuotaCollisionCanRetryEvenIfTheOtherComplaintHasAlreadyReleasedItsSlot() {
-    doThrow(new org.springframework.dao.DuplicateKeyException("uq_complaint_customer_slot dup key"))
-        .doAnswer(a -> db.insert(a.getArgument(0))).when(db.mongo).insert(any(Complaint.class));
-    var complaint=submit();
-    assertNotNull(complaint); assertEquals(1,db.rows(Complaint.class).size()); assertEquals(1,db.rows(Submission.class).size());
-  }
-  @Test void simultaneousSubmissionsNeverExceedThreeComplaintsPerAccount() throws Exception {
-    var pool=Executors.newFixedThreadPool(8); var start=new CountDownLatch(1);
-    try {
-      List<Future<Boolean>> results=new ArrayList<>();
-      for(int i=0;i<8;i++) results.add(pool.submit(()->{
-        start.await();
-        try { service.create(input(ComplaintTypeEnum.ECOSYSTEM)); return true; }
-        catch(ResponseStatusException error) { assertEquals(HttpStatus.TOO_MANY_REQUESTS,error.getStatusCode()); return false; }
-      }));
-      start.countDown(); int accepted=0; for(var result:results) if(result.get()) accepted++;
-      assertEquals(3,accepted); assertEquals(3,db.rows(Complaint.class).size()); assertEquals(3,db.rows(Submission.class).size());
-    } finally { pool.shutdownNow(); }
+  @Test void everyAdminActionQueuesItsOwnCustomerEmailEvent() {
+    var c=action(submit(),"accept",null);
+    c=action(c,"respond",null); c=action(c,"respond",null);
+    c=action(c,"transition",ComplaintStatusEnum.WAITING_REPORTER);
+    c=action(c,"transition",ComplaintStatusEnum.IN_PROGRESS);
+    action(c,"transition",ComplaintStatusEnum.RESOLVED);
+    var events=db.find(new org.springframework.data.mongodb.core.query.Query(),Submission.class).stream()
+        .collect(java.util.stream.Collectors.groupingBy(Submission::event,java.util.stream.Collectors.counting()));
+    assertEquals(Map.of("COMPLAINT_CREATED",1L,"COMPLAINT_ACCEPTED",1L,"COMPLAINT_RESPONDED",2L,
+        "COMPLAINT_INFO_REQUESTED",1L,"COMPLAINT_RESUMED",1L,"COMPLAINT_RESOLVED",1L),events);
   }
   @Test void sourcePersistsWhenSubmissionInsertFailsAndRecoveryIsIdempotent() {
     doThrow(new DataAccessResourceFailureException("offline")).doAnswer(a->db.insert(a.getArgument(0))).when(db.mongo).insert(any(Submission.class));
@@ -231,11 +155,12 @@ class ComplaintServiceTest {
     c=action(c,"transition",ComplaintStatusEnum.WAITING_REPORTER);
     c=service.reply(id,new ComplaintDtos.Reply(c.getRevision(),"More information")); assertEquals(ComplaintStatusEnum.IN_PROGRESS,c.getStatus());
     c=action(c,"respond",null); c=action(c,"transition",ComplaintStatusEnum.RESOLVED); assertNotNull(c.getResolvedAt());
-    c=action(c,"transition",ComplaintStatusEnum.CLOSED); assertNotNull(c.getClosedAt()); assertEquals(ComplaintStatusEnum.CLOSED,c.getStatus());
-    assertEquals(7,c.getEvents().size()); assertEquals(ComplaintTypeEnum.TENANT,c.getComplaintType()); assertEquals(TENANT,c.getTenantId());
-    assertEquals(2,db.rows(Submission.class).size());
-    assertEquals(Set.of("COMPLAINT_CREATED","COMPLAINT_RESOLVED"),db.find(new org.springframework.data.mongodb.core.query.Query(),Submission.class).stream().map(Submission::event).collect(java.util.stream.Collectors.toSet()));
-    var closed=c; assertThrows(ResponseStatusException.class,()->action(closed,"respond",null));
+    assertEquals(ComplaintStatusEnum.RESOLVED,c.getStatus());
+    assertEquals(6,c.getEvents().size()); assertEquals(ComplaintTypeEnum.TENANT,c.getComplaintType()); assertEquals(TENANT,c.getTenantId());
+    assertEquals(5,db.rows(Submission.class).size());
+    assertEquals(Set.of("COMPLAINT_CREATED","COMPLAINT_ACCEPTED","COMPLAINT_INFO_REQUESTED","COMPLAINT_RESPONDED","COMPLAINT_RESOLVED"),db.find(new org.springframework.data.mongodb.core.query.Query(),Submission.class).stream().map(Submission::event).collect(java.util.stream.Collectors.toSet()));
+    var done=c; assertThrows(ResponseStatusException.class,()->action(done,"respond",null));
+    assertThrows(ResponseStatusException.class,()->action(done,"transition",ComplaintStatusEnum.CLOSED));
   }
   @Test void nullActionAndReplyRejectWithoutChangingComplaintOrSubmissions() {
     var complaint = submit();
@@ -272,29 +197,24 @@ class ComplaintServiceTest {
     assertThrows(ResponseStatusException.class,()->action(old,"transition",ComplaintStatusEnum.RESOLVED));
     c=action(c,"transition",ComplaintStatusEnum.IN_PROGRESS); assertEquals(ComplaintStatusEnum.IN_PROGRESS,c.getStatus());
   }
-  @Test void assignmentRequiresSeparatePermissionAndEligibleAdmin() {
+  @Test void manualAssignmentIsNotSupported() {
     var c=submit();
-    var complaintId6 = c.getId();
-    var action2 = new ComplaintDtos.Action(c.getRevision(),"assign",null,OTHER);
-    assertThrows(ResponseStatusException.class,()-> service.action(complaintId6, "assign", action2));
+    var id=c.getId();
+    var assign=new ComplaintDtos.Action(c.getRevision(),"assign",null,OTHER);
     when(admins.eligibleHandler(OTHER,TENANT,ComplaintTypeEnum.TENANT)).thenReturn(true);
-    var assigned=service.action(c.getId(),"assign",new ComplaintDtos.Action(c.getRevision(),"assign",null,OTHER)); assertEquals(OTHER,assigned.getAssignedTo()); assertEquals("ASSIGNED",assigned.getEvents().get(1).eventType());
-    assertTrue(assigned.getEvents().get(1).note().contains("UNASSIGNED -> "+OTHER));
-    when(admins.current()).thenReturn(new ComplaintAccess.Actor(ADMIN,TENANT,List.of(ComplaintTypeEnum.TENANT),true,false));
-    var complaintId7 = c.getId();
-    var action3 = new ComplaintDtos.Action(assigned.getRevision(),"assign",null,ADMIN);
-    assertThrows(ResponseStatusException.class,()-> service.action(complaintId7, "assign", action3));
+    assertThrows(ResponseStatusException.class,()->service.action(id,"assign",assign));
+    assertNull(db.findByIdForTest(id).getAssignedTo());
+    assertFalse(service.adminDetail(id).handling().assign());
   }
-  @Test void delegationGivesOneHandlerExclusiveControlAndSupportReturnsControlToAdmin() {
+  @Test void previouslyDelegatedComplaintKeepsExclusiveControlAndSupportReturnsItToAdmin() {
     var complaint=submit();
-    when(admins.eligibleHandler(OTHER,TENANT,ComplaintTypeEnum.TENANT)).thenReturn(true);
-    var delegated=service.action(complaint.getId(),"assign",new ComplaintDtos.Action(complaint.getRevision(),"Please investigate",null,OTHER));
-    assertEquals(OTHER,delegated.getAssignedTo()); assertEquals(ADMIN,delegated.getAdminOwnerId());
-    assertEquals(ComplaintStatusEnum.IN_PROGRESS,delegated.getStatus());
+    // Historical data: assigned to a handler before manual assignment was removed.
+    var raw=db.raw(Complaint.class,complaint.getId());
+    raw.put("assignedTo",OTHER); raw.put("adminOwnerId",ADMIN); raw.put("status","IN_PROGRESS");
+    var delegated=db.findByIdForTest(complaint.getId());
     assertFalse(service.adminDetail(delegated.getId()).handling().respond());
     assertThrows(ResponseStatusException.class,()->action(delegated,"respond",null));
     assertThrows(ResponseStatusException.class,()->action(delegated,"transition",ComplaintStatusEnum.RESOLVED));
-    assertThrows(ResponseStatusException.class,()->service.action(delegated.getId(),"assign",new ComplaintDtos.Action(delegated.getRevision(),"Take it back",null,ADMIN)));
     when(admins.current()).thenReturn(new ComplaintAccess.Actor(OTHER,TENANT,List.of(ComplaintTypeEnum.TENANT),true,false,false));
     assertEquals(1,service.adminList(null,null,0,20).content().size());
     var handling=service.adminDetail(delegated.getId()).handling(); assertTrue(handling.respond()); assertTrue(handling.requestSupport()); assertFalse(handling.assign());
@@ -345,7 +265,7 @@ class ComplaintServiceTest {
     var tenant=submit(); var eco=service.create(input(ComplaintTypeEnum.ECOSYSTEM));
     when(admins.current()).thenReturn(new ComplaintAccess.Actor(ADMIN,ECO,List.of(ComplaintTypeEnum.ECOSYSTEM),true,true));
     assertThrows(ResponseStatusException.class,()->action(tenant,"accept",null));
-    eco=action(eco,"accept",null); eco=action(eco,"transition",ComplaintStatusEnum.RESOLVED); eco=action(eco,"transition",ComplaintStatusEnum.CLOSED);
+    eco=action(eco,"accept",null); eco=action(eco,"transition",ComplaintStatusEnum.RESOLVED);
     assertEquals(ComplaintTypeEnum.ECOSYSTEM,eco.getComplaintType()); assertNull(eco.getTenantId()); assertEquals(ECO,eco.getQueue().tenantId());
   }
 }
