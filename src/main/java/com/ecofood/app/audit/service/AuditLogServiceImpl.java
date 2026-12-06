@@ -45,13 +45,15 @@ public class AuditLogServiceImpl implements AuditLogService {
         (filter.from() != null && filter.to() != null && !filter.from().isBefore(filter.to())))
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid filters.");
     var rows = repository.list(tenant, filter);
-    return new Page(rows.stream().limit(filter.size()).map(this::entry).toList(), rows.size() > filter.size());
+    var page = rows.stream().limit(filter.size()).toList();
+    var names = directory.displayNames(page.stream().map(AuditLogEntity::actorId).filter(java.util.Objects::nonNull).toList(), tenant);
+    return new Page(page.stream().map(row -> entry(row, names)).toList(), rows.size() > filter.size());
   }
 
   public Entry detail(String id) {
     var row = repository.detail(currentTenant(), id);
     if (row == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-    return entry(row);
+    return entry(row, directory.displayNames(row.actorId() == null ? List.of() : List.of(row.actorId()), row.tenantId()));
   }
 
   public List<String> actors(String prefix) {
@@ -60,8 +62,9 @@ public class AuditLogServiceImpl implements AuditLogService {
     return repository.actors(tenant, prefix);
   }
 
-  private Entry entry(AuditLogEntity row) {
+  /** Falls back to the id when the actor's name cannot be resolved. */
+  private Entry entry(AuditLogEntity row, java.util.Map<String, String> names) {
     String module = row.controller().replaceFirst("Controller$", "");
-    return new Entry(row.id(), row.actorId(), row.action(), module, row.timestamp(), row.outcome(), row.requestId());
+    return new Entry(row.id(), row.actorId(), names.getOrDefault(row.actorId(), row.actorId()), row.action(), module, row.timestamp(), row.outcome(), row.requestId());
   }
 }

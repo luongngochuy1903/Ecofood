@@ -96,4 +96,33 @@ class AuditLogTest {
     assertTrue(events.stream().allMatch(e -> "B".equals(e.tenantId()) && "trace".equals(e.requestId())
         && "ComplaintController".equals(e.controller()) && "user".equals(e.actorId())));
   }
+
+  @Test void entriesShowTheActorNameAndFallBackToTheIdWhenItCannotBeResolved() {
+    var directory = mock(NotificationDirectory.class);
+    var repository = mock(AuditLogRepository.class);
+    var service = new AuditLogServiceImpl(repository, directory);
+    var tenant = new ObjectId();
+    var admin = new ObjectId();
+    var known = new ObjectId().toHexString();
+    var removed = new ObjectId().toHexString();
+    var user = mock(UserEntity.class);
+    var permission = List.of("AUDIT_LOG_READ");
+    var filter = new Filter(null, null, null, null, null, null, 0, 25);
+    when(directory.user(admin.toHexString(), tenant.toHexString())).thenReturn(user);
+    when(directory.claims(user, tenant.toHexString())).thenReturn(new UserAccessClaims(List.of("TENANT_ADMIN"), permission, List.of()));
+    when(repository.list(tenant.toHexString(), filter)).thenReturn(List.of(
+        new AuditLogEntity("1", tenant.toHexString(), known, AuditAction.CREATE, "UserController", java.time.Instant.now(), AuditOutcome.SUCCESS, "r1"),
+        new AuditLogEntity("2", tenant.toHexString(), removed, AuditAction.UPDATE, "UserController", java.time.Instant.now(), AuditOutcome.SUCCESS, "r2")));
+    when(directory.displayNames(List.of(known, removed), tenant.toHexString())).thenReturn(java.util.Map.of(known, "Nguyen Van A"));
+    try (var ctx = mockStatic(AuthenticationContext.class)) {
+      ctx.when(AuthenticationContext::getTenantId).thenReturn(tenant);
+      ctx.when(AuthenticationContext::getUserId).thenReturn(admin);
+      ctx.when(AuthenticationContext::getPermissions).thenReturn(permission);
+      ctx.when(AuthenticationContext::getRoles).thenReturn(List.of("TENANT_ADMIN"));
+      var rows = service.list(filter).content();
+      assertEquals("Nguyen Van A", rows.get(0).actorName());
+      assertEquals(known, rows.get(0).actorId());
+      assertEquals(removed, rows.get(1).actorName());
+    }
+  }
 }
