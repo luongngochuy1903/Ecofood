@@ -1,5 +1,6 @@
 package com.ecofood.app.catalog.exception;
 
+import com.ecofood.app.config.ApiErrors;
 import com.ecofood.app.catalog.controller.CatalogController;
 import com.ecofood.app.catalog.controller.CatalogExternalController;
 import java.util.Map;
@@ -17,7 +18,7 @@ import org.springframework.web.servlet.config.annotation.*;
 @RestControllerAdvice(assignableTypes={CatalogController.class,CatalogExternalController.class})
 public class CatalogApiErrors implements WebMvcConfigurer {
   @ExceptionHandler({HttpMessageNotReadableException.class,MethodArgumentNotValidException.class,MethodArgumentTypeMismatchException.class})
-  public ResponseEntity<Map<String,String>> malformed(Exception ignored) { return ResponseEntity.badRequest().body(Map.of("message","Invalid Catalog publication request")); }
+  public ResponseEntity<Map<String,String>> malformed(Exception ex) { return ApiErrors.of(ex); }
   @Override public void addInterceptors(InterceptorRegistry registry) {
     registry.addInterceptor(new HandlerInterceptor() {
       @Override public boolean preHandle(jakarta.servlet.http.HttpServletRequest req,jakarta.servlet.http.HttpServletResponse res,Object handler) { res.setHeader("Cache-Control","no-store"); return true; }

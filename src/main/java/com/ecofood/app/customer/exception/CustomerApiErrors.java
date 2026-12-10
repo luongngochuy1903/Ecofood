@@ -1,5 +1,6 @@
 package com.ecofood.app.customer.exception;
 
+import com.ecofood.app.config.ApiErrors;
 import java.util.Map;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -13,5 +14,5 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 @RestControllerAdvice(basePackages = "com.ecofood.app.customer")
 public class CustomerApiErrors {
   @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentNotValidException.class, MethodArgumentTypeMismatchException.class})
-  public ResponseEntity<Map<String, String>> malformed(Exception ignored) { return ResponseEntity.badRequest().body(Map.of("message", "Invalid Customer request")); }
+  public ResponseEntity<Map<String, String>> malformed(Exception ex) { return ApiErrors.of(ex); }
 }

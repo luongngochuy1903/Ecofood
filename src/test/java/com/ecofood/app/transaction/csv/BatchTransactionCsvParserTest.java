@@ -53,7 +53,7 @@ class BatchTransactionCsvParserTest {
         """;
     assertThatThrownBy(() -> parser.parse(stream(csv)))
         .isInstanceOf(BadRequestException.class)
-        .hasMessageContaining("Unknown CSV column: customerNote");
+        .hasMessageContaining("CSV contains an unsupported column.");
   }
 
   @Test void rejectsAMissingRequiredColumn() {
@@ -63,7 +63,7 @@ class BatchTransactionCsvParserTest {
         """;
     assertThatThrownBy(() -> parser.parse(stream(csv)))
         .isInstanceOf(BadRequestException.class)
-        .hasMessageContaining("Missing required CSV column: invoiceRef");
+        .hasMessageContaining("CSV is missing a required column (invoiceRef, planId, quantity).");
   }
 
   @Test void rejectsNonNumericQuantityWithARowNumber() {

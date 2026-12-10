@@ -98,12 +98,12 @@ public class BatchTransactionCsvParser {
           || header.startsWith(ITEM_PREFIX)) {
         continue;
       }
-      throw new BadRequestException("Unknown CSV column: " + header);
+      throw new BadRequestException("CSV contains an unsupported column.");
     }
   }
 
   private void requireColumnPresent(List<String> headers, String column) {
-    if (!headers.contains(column)) throw new BadRequestException("Missing required CSV column: " + column);
+    if (!headers.contains(column)) throw new BadRequestException("CSV is missing a required column (invoiceRef, planId, quantity).");
   }
 
   private void addRow(Map<String, ReceiptGroup> groups, List<String> headers, CSVRecord record, int rowNumber) {

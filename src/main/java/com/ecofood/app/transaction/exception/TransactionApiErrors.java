@@ -1,5 +1,6 @@
 package com.ecofood.app.transaction.exception;
 
+import com.ecofood.app.config.ApiErrors;
 import com.ecofood.app.metrics.service.KpiProcessingException;
 import com.ecofood.app.transaction.controller.BatchTransactionController;
 import com.ecofood.app.transaction.controller.TransactionController;
@@ -27,12 +28,12 @@ public class TransactionApiErrors {
 
   @ExceptionHandler(HttpMessageNotReadableException.class)
   public ResponseEntity<Map<String, String>> invalidPayload(HttpMessageNotReadableException ex) {
-    return ResponseEntity.badRequest().body(Map.of(MESSAGE, "Malformed transaction JSON"));
+    return ApiErrors.of(ex);
   }
 
   @ExceptionHandler(MethodArgumentTypeMismatchException.class)
   public ResponseEntity<Map<String, String>> invalidParameter(MethodArgumentTypeMismatchException ex) {
-    return ResponseEntity.badRequest().body(Map.of(MESSAGE, "Invalid query parameter: " + ex.getName()));
+    return ApiErrors.of(ex);
   }
 
   @ExceptionHandler(KpiProcessingException.class)

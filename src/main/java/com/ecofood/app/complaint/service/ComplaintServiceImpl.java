@@ -258,7 +258,7 @@ public class ComplaintServiceImpl implements ComplaintService {
         event = "SUPPORT_REQUESTED";
         note = "Support requested; reassigned to admin: " + admin + "\n" + note;
       }
-      default -> throw bad("Unsupported Complaint action");
+      default -> throw bad("action has an unsupported value.");
     }
     return write(c, a.userId(), event, next, note, update, customerEmailEvent(action, next));
   }
@@ -314,7 +314,7 @@ public class ComplaintServiceImpl implements ComplaintService {
 
   private Page<Complaint> list(Criteria scope, ComplaintStatusEnum status, int page, int size) {
     if (page < 0 || page > 100000 || size < 1 || size > 100) {
-      throw bad("Invalid pagination");
+      throw bad(com.ecofood.app.config.ApiErrors.pagination(page, size, 100000, 100));
     }
     Query q = Query.query(scope);
     if (status != null) {

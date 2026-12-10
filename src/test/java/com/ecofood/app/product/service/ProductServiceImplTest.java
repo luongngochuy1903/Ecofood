@@ -82,7 +82,7 @@ class ProductServiceImplTest {
       .status(ProductStatusEnum.DRAFT).build();
     when(versions.findByProductIdAndVersion(id,1)).thenReturn(Optional.of(v));
     assertThatThrownBy(()->service.approve(id.toHexString(),1,null))
-      .isInstanceOf(ResponseStatusException.class).hasMessageContaining("PENDING_REVIEW");
+      .isInstanceOf(ResponseStatusException.class).hasMessageContaining("Only items pending approval can be approved or rejected.");
     verify(versions,never()).save(any());
   }
   @Test void submitsDraftForReview() {
@@ -201,7 +201,7 @@ class ProductServiceImplTest {
   @Test void pendingVersionCannotBeVersionedAgain() {
     ProductProcessEntity v = existing(ProductStatusEnum.PENDING_REVIEW);
     assertThatThrownBy(() -> service.newVersion(v.getProductId().toHexString()))
-        .isInstanceOf(ResponseStatusException.class).hasMessageContaining("APPROVED");
+        .isInstanceOf(ResponseStatusException.class).hasMessageContaining("A new version can only be created from an approved product.");
     verify(products, never()).save(any());
   }
   @Test void duplicateCodeRejectedBeforeWrites() {

@@ -27,11 +27,11 @@ public class NotificationTemplate {
   public void validate(String subject, String content) {
     if (subject == null || subject.isBlank() || subject.length() > 200 || subject.contains("\r") || subject.contains("\n")
         || content == null || content.isBlank() || content.length() > 10000)
-      throw bad("Subject/content không hợp lệ");
+      throw bad("Invalid subject/content");
     for (String text : List.of(subject, content)) {
       Matcher matcher = TOKEN.matcher(text);
-      while (matcher.find()) if (!FIELDS.contains(matcher.group(1))) throw bad("Placeholder không hỗ trợ: " + matcher.group(1));
-      if (TOKEN.matcher(text).replaceAll("").matches("(?s).*[{}].*")) throw bad("Placeholder không hợp lệ");
+      while (matcher.find()) if (!FIELDS.contains(matcher.group(1))) throw bad("Unsupported placeholder: " + matcher.group(1));
+      if (TOKEN.matcher(text).replaceAll("").matches("(?s).*[{}].*")) throw bad("Invalid placeholder");
     }
   }
   public String render(String text, Map<String, String> values, boolean header) {

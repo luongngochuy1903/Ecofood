@@ -57,7 +57,7 @@ public class PropositionValidation {
     public void revision(PropositionEntity p, Long expected) {
         if (expected == null || !expected.equals(p.getRevision()))
             throw PropositionAccess.error(
-                    HttpStatus.CONFLICT, "Proposition changed; reload before retrying");
+                    HttpStatus.CONFLICT, "The resource has changed; reload and try again.");
     }
 
     public void dates(Instant start, Instant end) {
@@ -81,7 +81,7 @@ public class PropositionValidation {
                                         .compareTo(new java.math.BigDecimal("100"))
                                 != 0))
             bad(
-                    "Platform, Enterprise and Partner profit shares must be provided together and total 100%");
+                    "Profit shares must add up to 100%.");
         periods(list(d.expectMetrics()));
         var seen = new HashSet<String>();
         for (var metric : list(d.partnerMetrics())) {

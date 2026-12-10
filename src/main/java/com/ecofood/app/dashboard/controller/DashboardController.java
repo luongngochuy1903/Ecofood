@@ -35,7 +35,7 @@ public class DashboardController {
       @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size,
       @RequestParam(required = false) String tenantId, @RequestParam(required = false) List<String> tenantIds) {
     if (page < 0 || size < 1 || size > 100)
-      throw DashboardAccess.error(org.springframework.http.HttpStatus.BAD_REQUEST, "Invalid pagination");
+      throw DashboardAccess.error(org.springframework.http.HttpStatus.BAD_REQUEST, com.ecofood.app.config.ApiErrors.pagination(page, size, Integer.MAX_VALUE, 100));
     if (tenantIds != null && (tenantId != null || tenantIds.isEmpty() || tenantIds.stream().anyMatch(id -> id == null || id.isBlank())))
       throw DashboardAccess.error(org.springframework.http.HttpStatus.BAD_REQUEST, "Select tenants using tenantId or tenantIds");
     java.util.Map<String, java.util.Set<String>> scopes = new java.util.LinkedHashMap<>();

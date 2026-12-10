@@ -186,7 +186,7 @@ class TenantServiceImplTest {
 
     assertThatThrownBy(() -> tenantService.onboardTenant(request))
         .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
-        .hasMessageContaining(request.getDomainUrl());
+        .hasMessageContaining("This domain is already in use.");
 
     verify(tenantRepository, never()).save(any(TenantEntity.class));
     verify(sequenceGeneratorService, never()).generateSequence(anyString());

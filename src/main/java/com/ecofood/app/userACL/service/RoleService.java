@@ -40,7 +40,7 @@ public class RoleService {
    */
   public List<RoleResponse> listByActor(String actor) {
     if (!ROLE_ACTORS.contains(actor)) {
-      throw new BadRequestException("Unsupported role actor: " + actor);
+      throw new BadRequestException("Parameter actor has an unsupported value.");
     }
     return roleRepository.findByCodeStartingWith(actor + "_").stream().map(this::toResponse).toList();
   }

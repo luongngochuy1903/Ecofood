@@ -28,12 +28,15 @@ public class DashboardServiceImpl implements DashboardQueryService {
   private record Context(Set<String> tenants, List<DashboardProposition> propositions, boolean propositionTarget) {}
 
   private void validate(Selection s) {
-    if (s.year() < 1970 || s.year() > 9999 || s.period() == null || s.currency() == null
-        || s.period() == DashboardPeriodEnum.MONTHLY
-        || s.period() == DashboardPeriodEnum.QUARTERLY && (s.quarter() == null || s.quarter() < 1 || s.quarter() > 4))
-      throw DashboardAccess.error(HttpStatus.BAD_REQUEST, "Select a valid quarter or year and currency");
+    if (s.period() == null) throw DashboardAccess.error(HttpStatus.BAD_REQUEST, "Parameter period is required.");
+    if (s.period() == DashboardPeriodEnum.MONTHLY) throw DashboardAccess.error(HttpStatus.BAD_REQUEST, "Parameter period has an unsupported value.");
+    if (s.year() < 1970 || s.year() > 9999) throw DashboardAccess.error(HttpStatus.BAD_REQUEST, "year must be between 1970 and 9999.");
+    if (s.period() == DashboardPeriodEnum.QUARTERLY && s.quarter() == null) throw DashboardAccess.error(HttpStatus.BAD_REQUEST, "Parameter quarter is required.");
+    if (s.period() == DashboardPeriodEnum.QUARTERLY && (s.quarter() < 1 || s.quarter() > 4))
+      throw DashboardAccess.error(HttpStatus.BAD_REQUEST, "quarter must be between 1 and 4.");
+    if (s.currency() == null) throw DashboardAccess.error(HttpStatus.BAD_REQUEST, "Parameter currency is required.");
     try { Currency.getInstance(s.currency()); }
-    catch (IllegalArgumentException invalid) { throw DashboardAccess.error(HttpStatus.BAD_REQUEST, "Invalid currency"); }
+    catch (IllegalArgumentException invalid) { throw DashboardAccess.error(HttpStatus.BAD_REQUEST, "Parameter currency has an unsupported value."); }
     if (s.propositionTotal()) throw DashboardAccess.denied();
     if (s.tenantIds() != null && (s.tenantId() != null || s.tenantIds().isEmpty()
         || s.tenantIds().stream().anyMatch(id -> id == null || id.isBlank())))

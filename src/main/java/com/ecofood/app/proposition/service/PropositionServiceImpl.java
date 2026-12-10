@@ -200,7 +200,7 @@ public class PropositionServiceImpl implements PropositionService {
         validation.revision(p, r.expectedRevision());
         if (plan.getStatus() != PlanStatusEnum.PENDING_REVIEW)
             throw PropositionAccess.error(
-                    HttpStatus.CONFLICT, "Only Pending Review Plans can be approved");
+                    HttpStatus.CONFLICT, "Only items pending approval can be approved or rejected.");
         requireApprovedProductVersion(p, plan);
         parties.validate(p);
         var content = productProcesses.get(plan.getIdAsString());
@@ -226,7 +226,7 @@ public class PropositionServiceImpl implements PropositionService {
         validation.revision(p, r.expectedRevision());
         if (plan.getStatus() != PlanStatusEnum.PENDING_REVIEW)
             throw PropositionAccess.error(
-                    HttpStatus.CONFLICT, "Only Pending Review Plans can be rejected");
+                    HttpStatus.CONFLICT, "Only items pending approval can be approved or rejected.");
         plan.setStatus(PlanStatusEnum.REJECTED);
         plan.setRejectionReason(r.reason().trim());
         stamp(plan);
@@ -443,7 +443,8 @@ public class PropositionServiceImpl implements PropositionService {
         validation.bean(r);
         validation.revision(p, r.expectedRevision());
         var plan = findPlan(p, planId);
-        draft(plan);
+        if (plan.getStatus() != PlanStatusEnum.DRAFT && plan.getStatus() != PlanStatusEnum.REJECTED)
+            throw PropositionAccess.error(HttpStatus.CONFLICT, "This item has already been submitted.");
         parties.validate(p);
         var content = productProcesses.get(plan.getIdAsString());
         validation.plan(p, plan, parties.eligible(p), true, content);
@@ -559,7 +560,7 @@ public class PropositionServiceImpl implements PropositionService {
         var id = validation.id(productId);
         if (p.getProductIds() == null || !p.getProductIds().contains(id))
             throw PropositionAccess.error(
-                    HttpStatus.BAD_REQUEST, "Product is not part of this Proposition");
+                    HttpStatus.BAD_REQUEST, "The plan's product must belong to the proposition.");
         return id;
     }
 
@@ -752,7 +753,7 @@ public class PropositionServiceImpl implements PropositionService {
             repository.save(p);
         } catch (OptimisticLockingFailureException ex) {
             throw PropositionAccess.error(
-                    HttpStatus.CONFLICT, "Proposition changed; reload before retrying");
+                    HttpStatus.CONFLICT, "The resource has changed; reload and try again.");
         }
     }
 }

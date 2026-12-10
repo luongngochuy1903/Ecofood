@@ -116,7 +116,7 @@ public class DataAccessRuleServiceImpl implements DataAccessRuleService {
         com.ecofood.core.enums.AccessEntityTypeEnum.INVOICE_DASHBOARD, com.ecofood.core.enums.AccessEntityTypeEnum.CUSTOMER_DASHBOARD);
     if (types.isEmpty() || types.stream().anyMatch(t -> t == null || !allowed.contains(t)))
       throw new BadRequestException("Select at least one valid dashboard entity type");
-    if (level != AccessLevelEnum.FULL_ACCESS) throw new BadRequestException("Dashboard selections currently support Full Access only");
+    if (level != AccessLevelEnum.FULL_ACCESS) throw new BadRequestException("Dashboards only support Full Access.");
     return List.copyOf(new java.util.LinkedHashSet<>(types));
   }
   private List<com.ecofood.core.enums.AccessEntityTypeEnum> storedTypes(Group group) {
@@ -131,7 +131,7 @@ public class DataAccessRuleServiceImpl implements DataAccessRuleService {
   }
   private void validateUsers(String tenantId, List<String> userIds) {
     var eligible = eligibleUsers(tenantId).stream().map(com.ecofood.core.dto.UserDirectoryResponse::getId).collect(java.util.stream.Collectors.toSet());
-    if (userIds != null && !eligible.containsAll(userIds)) throw new BadRequestException("Users must belong to the selected Tenant or its direct parent");
+    if (userIds != null && !eligible.containsAll(userIds)) throw new BadRequestException("The user must belong to the selected tenant (or its parent).");
   }
   private String ruleTenant(Group group) {
     return group.getPartyRelationships().stream().filter(r -> "TENANT".equals(r.getRelationshipTypeCode()))

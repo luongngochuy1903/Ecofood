@@ -32,17 +32,17 @@ public class NotificationRecipients {
   public record Recipient(String email, String userId) {}
   static List<String> safe(List<String> values) { return values == null ? List.of() : values; }
   public void validate(NotificationDtos.Recipients recipients, String tenant) {
-    if (recipients == null) throw NotificationTemplate.bad("Cần cấu hình người nhận");
+    if (recipients == null) throw NotificationTemplate.bad("recipients is required");
     for (List<String> values : List.of(safe(recipients.userIds()), safe(recipients.roles()), safe(recipients.permissions()), safe(recipients.emails())))
-      if (values.size() > 100 || values.stream().anyMatch(v -> v == null || v.isBlank() || v.length() > 254)) throw NotificationTemplate.bad("Danh sách người nhận không hợp lệ");
-    for (String id : safe(recipients.userIds())) if (directory.user(id, tenant) == null) throw NotificationTemplate.bad("Người nhận không thuộc Tenant");
+      if (values.size() > 100 || values.stream().anyMatch(v -> v == null || v.isBlank() || v.length() > 254)) throw NotificationTemplate.bad("Invalid recipients list");
+    for (String id : safe(recipients.userIds())) if (directory.user(id, tenant) == null) throw NotificationTemplate.bad("Recipient does not belong to the Tenant");
     for (String email : safe(recipients.emails())) {
       if (!NotificationSettings.validEmail(email) || !settings.approved(tenant).contains(NotificationSettings.canonical(email))) {
-        throw NotificationTemplate.bad("Email chưa được phê duyệt cho Tenant");
+        throw NotificationTemplate.bad("Email is not approved for the Tenant");
       }
     }
     if (!recipients.invoiceCustomer() && !Boolean.TRUE.equals(recipients.complaintCustomer()) && safe(recipients.userIds()).isEmpty() && safe(recipients.roles()).isEmpty()
-        && safe(recipients.permissions()).isEmpty() && safe(recipients.emails()).isEmpty()) throw NotificationTemplate.bad("Cần ít nhất một nguồn người nhận");
+        && safe(recipients.permissions()).isEmpty() && safe(recipients.emails()).isEmpty()) throw NotificationTemplate.bad("At least one recipient source is required");
   }
   public List<Recipient> resolve(NotificationRule rule, Invoice invoice) {
     Map<String, Recipient> recipients = new TreeMap<>();

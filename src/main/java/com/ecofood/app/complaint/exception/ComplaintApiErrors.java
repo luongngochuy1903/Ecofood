@@ -1,5 +1,6 @@
 package com.ecofood.app.complaint.exception;
 
+import com.ecofood.app.config.ApiErrors;
 import com.ecofood.app.complaint.controller.ComplaintController;
 import java.util.Map;
 import org.springframework.core.Ordered;
@@ -16,7 +17,7 @@ import org.springframework.web.servlet.config.annotation.*;
 @RestControllerAdvice(assignableTypes=ComplaintController.class)
 public class ComplaintApiErrors implements WebMvcConfigurer {
   @ExceptionHandler({HttpMessageNotReadableException.class,MethodArgumentNotValidException.class,MethodArgumentTypeMismatchException.class})
-  public ResponseEntity<Map<String,String>> malformed(Exception ignored) { return ResponseEntity.badRequest().body(Map.of("message","Invalid Complaint payload or parameters")); }
+  public ResponseEntity<Map<String,String>> malformed(Exception ex) { return ApiErrors.of(ex); }
   @Override public void addInterceptors(InterceptorRegistry registry) {
     registry.addInterceptor(new HandlerInterceptor() {
       @Override public boolean preHandle(jakarta.servlet.http.HttpServletRequest req,jakarta.servlet.http.HttpServletResponse res,Object handler) {
