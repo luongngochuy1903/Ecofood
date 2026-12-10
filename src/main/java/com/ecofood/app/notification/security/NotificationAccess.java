@@ -37,5 +37,5 @@ public class NotificationAccess {
     } catch (ResponseStatusException e) { throw e; }
     catch (RuntimeException e) { throw denied(); }
   }
-  static ResponseStatusException denied() { return new ResponseStatusException(HttpStatus.FORBIDDEN, "Cần role Admin và permission Notification trong Tenant hiện tại"); }
+  static ResponseStatusException denied() { return new ResponseStatusException(HttpStatus.FORBIDDEN, "Admin role and Notification permission in the current Tenant are required"); }
 }

@@ -110,7 +110,7 @@ public class CustomerServiceImpl implements CustomerService, CustomerQueryServic
   public Page<OwnedInvoice> invoices(int page, int size) {
     var actor = access.current();
     if (page < 0 || page > 100000 || size < 1 || size > 100) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid pagination");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, com.ecofood.app.config.ApiErrors.pagination(page, size, 100000, 100));
     }
     var rows = mongo.find(owned(actor).with(Sort.by(Sort.Direction.DESC, "receivedAt", "id")).skip((long) page * size).limit(size + 1), Invoice.class);
     return new Page<>(rows.stream().limit(size).map(CustomerServiceImpl::invoice).toList(), page, size, rows.size() > size);

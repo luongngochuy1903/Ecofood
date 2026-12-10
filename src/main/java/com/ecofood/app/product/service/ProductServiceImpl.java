@@ -64,7 +64,7 @@ public class ProductServiceImpl implements ProductService {
     if (v.getStatus()!=ProductStatusEnum.DRAFT && v.getStatus()!=ProductStatusEnum.REJECTED)
       conflict("Only DRAFT or REJECTED version may be edited");
     if (request.expectedRevision() == null) bad("expectedRevision is required");
-    if (!request.expectedRevision().equals(v.getRevision())) conflict("Version was modified; reload before saving");
+    if (!request.expectedRevision().equals(v.getRevision())) conflict("The resource has changed; reload and try again.");
     validation.validateDraft(request.name(),request.ingredients(),request.recipe(),request.pricing());
     validation.validateDefinition(request.code(),request.category(),request.imageUrl());
     String code = request.code().trim().toUpperCase(Locale.ROOT);
@@ -86,7 +86,7 @@ public class ProductServiceImpl implements ProductService {
   @Override public ProductResponse submit(String id) {
     ProductEntity product = findOwned(id);
     ProductProcessEntity v = latest(product);
-    if (v.getStatus()!=ProductStatusEnum.DRAFT) conflict("Only DRAFT product can be submitted");
+    if (v.getStatus()!=ProductStatusEnum.DRAFT) conflict("This item has already been submitted.");
     validation.validateSubmit(v);
     requireAvailableCode(product.getEnterpriseId(), v.getCode(), product.getId());
     v.setStatus(ProductStatusEnum.PENDING_REVIEW);
@@ -98,7 +98,7 @@ public class ProductServiceImpl implements ProductService {
   @Override public ProductResponse approve(String id, int versionNo, ProductApproveRequest request) {
     ProductEntity product = findOwned(id);
     ProductProcessEntity v = version(product,versionNo);
-    if (v.getStatus()!=ProductStatusEnum.PENDING_REVIEW) conflict("Only PENDING_REVIEW product can be approved");
+    if (v.getStatus()!=ProductStatusEnum.PENDING_REVIEW) conflict("Only items pending approval can be approved or rejected.");
     v.setStatus(ProductStatusEnum.APPROVED); v.setApprovedBy(AuthenticationContext.getUserId().toHexString());
     v.setApprovedAt(Instant.now()); v.setRejectionReason(null);
     saveVersion(v);
@@ -136,7 +136,7 @@ public class ProductServiceImpl implements ProductService {
   @Override public ProductResponse newVersion(String id) {
     ProductEntity product = findOwned(id);
     ProductProcessEntity source = latest(product);
-    if (source.getStatus()!=ProductStatusEnum.APPROVED) conflict("Create a new version only from APPROVED version");
+    if (source.getStatus()!=ProductStatusEnum.APPROVED) conflict("A new version can only be created from an approved product.");
     product.setLatestVersion(product.getLatestVersion()+1); product.setLatestStatus(ProductStatusEnum.DRAFT);
     ProductProcessEntity next = ProductProcessEntity.builder().productId(product.getId())
       .version(product.getLatestVersion()).status(ProductStatusEnum.DRAFT)

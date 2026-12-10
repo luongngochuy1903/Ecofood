@@ -294,12 +294,12 @@ public class PlanSaleOrchestratorServiceImpl implements PlanSaleOrchestratorServ
     var planIds = List.copyOf(new LinkedHashSet<>(request.planIds()));
     for (var planId : planIds)
       if (!visible.contains(planId))
-        throw new BadRequestException("Plan is not visible to this Tenant and Proposition: " + planId);
+        throw new BadRequestException("Plan not found in this proposition.");
     for (var planId : planIds) {
       var claimedBy = repository.findByTenantIdAndPlanIdsContaining(ownerTenantId, planId);
       if (claimedBy.isPresent() && !claimedBy.get().getId().equals(selfId))
         throw new BadRequestException(
-            "Plan already belongs to another Sale Orchestrator: " + planId);
+            "This plan already belongs to another Sale Orchestrator.");
     }
     return planIds;
   }
@@ -334,14 +334,14 @@ public class PlanSaleOrchestratorServiceImpl implements PlanSaleOrchestratorServ
 
   private void revision(PlanSaleOrchestrator row, Long expected) {
     if (expected == null || !expected.equals(row.getRevision()))
-      throw conflict("Sale Orchestrator changed; reload before retrying");
+      throw conflict("The resource has changed; reload and try again.");
   }
 
   private PlanSaleOrchestrator save(PlanSaleOrchestrator row) {
     try {
       return repository.save(row);
     } catch (OptimisticLockingFailureException ex) {
-      throw conflict("Sale Orchestrator changed; reload before retrying");
+      throw conflict("The resource has changed; reload and try again.");
     } catch (DuplicateKeyException ex) {
       throw conflict("A Plan in this request already belongs to another Sale Orchestrator");
     }

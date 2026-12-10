@@ -92,7 +92,7 @@ class NotificationApiTest {
   }
   @Test void malformedPayloadAndInvalidDateAreBadRequestsWithoutRawInputInResponse() throws Exception {
     mvc.perform(post("/api/v1/notifications/rules").contentType(MediaType.APPLICATION_JSON).content("{bad-json"))
-        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value("Payload hoặc tham số Notification không hợp lệ"));
+        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value("Request body is not valid JSON."));
     mvc.perform(get("/api/v1/notifications").param("from", "not-an-instant")).andExpect(status().isBadRequest());
     verifyNoInteractions(mongo);
   }

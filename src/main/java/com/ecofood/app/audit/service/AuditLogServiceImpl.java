@@ -41,9 +41,10 @@ public class AuditLogServiceImpl implements AuditLogService {
 
   public Page list(Filter filter) {
     String tenant = currentTenant();
-    if (filter.page() < 0 || filter.size() < 1 || filter.size() > 100 ||
-        (filter.from() != null && filter.to() != null && !filter.from().isBefore(filter.to())))
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid filters.");
+    String invalid = com.ecofood.app.config.ApiErrors.pagination(filter.page(), filter.size(), Integer.MAX_VALUE, 100);
+    if (invalid == null && filter.from() != null && filter.to() != null && !filter.from().isBefore(filter.to()))
+      invalid = "from must be before to.";
+    if (invalid != null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, invalid);
     var rows = repository.list(tenant, filter);
     var page = rows.stream().limit(filter.size()).toList();
     var names = directory.displayNames(page.stream().map(AuditLogEntity::actorId).filter(java.util.Objects::nonNull).toList(), tenant);

@@ -20,12 +20,14 @@ public class TransactionService implements com.ecofood.core.service.DashboardInv
 
   @Override
   public Page<com.ecofood.core.dto.DashboardInvoice> dashboard(java.util.Map<String, java.util.Set<String>> tenants, int page, int size) {
-    if (page < 0 || size < 1 || size > 100) throw new BadRequestException("Invalid pagination");
+    if (com.ecofood.app.config.ApiErrors.pagination(page, size, Integer.MAX_VALUE, 100) != null)
+      throw new BadRequestException(com.ecofood.app.config.ApiErrors.pagination(page, size, Integer.MAX_VALUE, 100));
     return dashboardPage(dashboardInvoices.find(tenants, PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "receivedAt", "id"))));
   }
 
   public Page<com.ecofood.core.dto.DashboardInvoice> dashboard(String tenant, java.util.Set<String> ids, int page, int size) {
-    if (page < 0 || size < 1 || size > 100) throw new BadRequestException("Invalid pagination");
+    if (com.ecofood.app.config.ApiErrors.pagination(page, size, Integer.MAX_VALUE, 100) != null)
+      throw new BadRequestException(com.ecofood.app.config.ApiErrors.pagination(page, size, Integer.MAX_VALUE, 100));
     var paging = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "receivedAt", "id"));
     var result = ids == null ? invoices.findByTenantId(tenant, paging) : invoices.findByTenantIdAndIdIn(tenant, ids, paging);
     return dashboardPage(result);
@@ -78,7 +80,8 @@ public class TransactionService implements com.ecofood.core.service.DashboardInv
   }
 
   public Page<Invoice> list(String tenant, int page, int size) {
-    if (page < 0 || size < 1 || size > 100) throw new BadRequestException("Invalid pagination");
+    if (com.ecofood.app.config.ApiErrors.pagination(page, size, Integer.MAX_VALUE, 100) != null)
+      throw new BadRequestException(com.ecofood.app.config.ApiErrors.pagination(page, size, Integer.MAX_VALUE, 100));
     return invoices.findByTenantId(
         tenant, PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "receivedAt", "id")));
   }

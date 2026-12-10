@@ -165,7 +165,7 @@ public class TenantServiceImpl implements TenantService {
       var existing = tenantRepository.findByDomainUrl(request.getDomainUrl());
       if (existing.isPresent() && existing.get().getRealm() != null && !existing.get().getRealm().isBlank()) {
         throw new ResponseStatusException(
-            HttpStatus.CONFLICT, "A tenant for domainUrl=" + request.getDomainUrl() + " already exists");
+            HttpStatus.CONFLICT, "This domain is already in use.");
       }
     }
 
