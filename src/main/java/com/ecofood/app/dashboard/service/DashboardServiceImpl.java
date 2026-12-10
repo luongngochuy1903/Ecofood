@@ -28,20 +28,33 @@ public class DashboardServiceImpl implements DashboardQueryService {
   private record Context(Set<String> tenants, List<DashboardProposition> propositions, boolean propositionTarget) {}
 
   private void validate(Selection s) {
-    if (s.period() == null) throw DashboardAccess.error(HttpStatus.BAD_REQUEST, "Parameter period is required.");
-    if (s.period() == DashboardPeriodEnum.MONTHLY) throw DashboardAccess.error(HttpStatus.BAD_REQUEST, "Parameter period has an unsupported value.");
-    if (s.year() < 1970 || s.year() > 9999) throw DashboardAccess.error(HttpStatus.BAD_REQUEST, "year must be between 1970 and 9999.");
-    if (s.period() == DashboardPeriodEnum.QUARTERLY && s.quarter() == null) throw DashboardAccess.error(HttpStatus.BAD_REQUEST, "Parameter quarter is required.");
-    if (s.period() == DashboardPeriodEnum.QUARTERLY && (s.quarter() < 1 || s.quarter() > 4))
-      throw DashboardAccess.error(HttpStatus.BAD_REQUEST, "quarter must be between 1 and 4.");
-    if (s.currency() == null) throw DashboardAccess.error(HttpStatus.BAD_REQUEST, "Parameter currency is required.");
-    try { Currency.getInstance(s.currency()); }
-    catch (IllegalArgumentException invalid) { throw DashboardAccess.error(HttpStatus.BAD_REQUEST, "Parameter currency has an unsupported value."); }
+    validatePeriod(s);
+    validateCurrency(s.currency());
     if (s.propositionTotal()) throw DashboardAccess.denied();
     if (s.tenantIds() != null && (s.tenantId() != null || s.tenantIds().isEmpty()
         || s.tenantIds().stream().anyMatch(id -> id == null || id.isBlank())))
       throw DashboardAccess.error(HttpStatus.BAD_REQUEST, "Select at least one Tenant; use tenantIds or tenantId, not both");
   }
+  /** period, year and quarter, in that order: the first problem is reported. */
+  private static void validatePeriod(Selection s) {
+    if (s.period() == null) throw badRequest("Parameter period is required.");
+    if (s.period() == DashboardPeriodEnum.MONTHLY) throw badRequest("Parameter period has an unsupported value.");
+    if (s.year() < 1970 || s.year() > 9999) throw badRequest("year must be between 1970 and 9999.");
+    if (s.period() != DashboardPeriodEnum.QUARTERLY) return;
+    if (s.quarter() == null) throw badRequest("Parameter quarter is required.");
+    if (s.quarter() < 1 || s.quarter() > 4) throw badRequest("quarter must be between 1 and 4.");
+  }
+
+  private static void validateCurrency(String currency) {
+    if (currency == null) throw badRequest("Parameter currency is required.");
+    try { Currency.getInstance(currency); }
+    catch (IllegalArgumentException invalid) { throw badRequest("Parameter currency has an unsupported value."); }
+  }
+
+  private static RuntimeException badRequest(String message) {
+    return DashboardAccess.error(HttpStatus.BAD_REQUEST, message);
+  }
+
   private Context context(Selection s) {
     long t0 = System.nanoTime();
     validate(s);

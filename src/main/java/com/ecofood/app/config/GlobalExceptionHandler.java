@@ -44,7 +44,7 @@ public class GlobalExceptionHandler {
     if (ex.getMessage() != null && ex.getMessage().contains("hexString")) {
       return ApiErrors.badRequest("Invalid ID format.");
     }
-    return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", ApiErrors.statusMessage(HttpStatus.NOT_FOUND)));
+    return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of(ApiErrors.MESSAGE, ApiErrors.statusMessage(HttpStatus.NOT_FOUND)));
   }
 
   /**
@@ -62,17 +62,17 @@ public class GlobalExceptionHandler {
 
   @ExceptionHandler(IllegalStateException.class)
   public ResponseEntity<Map<String, String>> handleIllegalState(IllegalStateException ex) {
-    return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("message", ex.getMessage()));
+    return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(ApiErrors.MESSAGE, ex.getMessage()));
   }
 
   @ExceptionHandler(ForbiddenException.class)
   public ResponseEntity<Map<String, String>> handleForbidden(ForbiddenException ex) {
-    return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", ApiErrors.statusMessage(HttpStatus.FORBIDDEN)));
+    return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(ApiErrors.MESSAGE, ApiErrors.statusMessage(HttpStatus.FORBIDDEN)));
   }
 
   @ExceptionHandler(BadRequestException.class)
   public ResponseEntity<Map<String, String>> handleBadRequest(BadRequestException ex) {
-    return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("message", ex.getMessage()));
+    return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(ApiErrors.MESSAGE, ex.getMessage()));
   }
 
   @ExceptionHandler(Exception.class)
@@ -89,10 +89,10 @@ public class GlobalExceptionHandler {
       // detail and a technical getMessage() ("404 NOT_FOUND").
       boolean fixed = status == 403 || status == 404 || detail == null || detail.isBlank();
       return ResponseEntity.status(errorResponse.getStatusCode())
-          .body(Map.of("message", fixed ? ApiErrors.statusMessage(errorResponse.getStatusCode()) : detail));
+          .body(Map.of(ApiErrors.MESSAGE, fixed ? ApiErrors.statusMessage(errorResponse.getStatusCode()) : detail));
     }
     log.error("Unhandled exception while processing request", ex);
     return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-        .body(Map.of("message", "An unexpected error occurred"));
+        .body(Map.of(ApiErrors.MESSAGE, "An unexpected error occurred"));
   }
 }
