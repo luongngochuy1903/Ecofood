@@ -28,6 +28,7 @@ public class ProductController {
     return productQueryService.getById(id);
   }
   @Audited(AuditAction.CREATE)
+  @ResponseStatus(HttpStatus.CREATED)
   @PostMapping public ResponseEntity<ProductResponse> create(@Valid @RequestBody ProductCreateRequest request) {
     return ResponseEntity.status(HttpStatus.CREATED).body(productService.create(request));
   }
@@ -64,6 +65,7 @@ public class ProductController {
     return productQueryService.getVersion(id,version);
   }
   @Audited(AuditAction.CREATE)
+  @ResponseStatus(HttpStatus.CREATED)
   @PostMapping("/{id}/versions") public ResponseEntity<ProductResponse> newVersion(@PathVariable String id) {
     return ResponseEntity.status(HttpStatus.CREATED).body(productService.newVersion(id));
   }

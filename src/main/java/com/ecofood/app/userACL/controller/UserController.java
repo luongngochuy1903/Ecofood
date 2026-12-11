@@ -12,12 +12,14 @@ import com.ecofood.core.dto.UserDetailResponse;
 import com.ecofood.core.dto.UserDirectoryResponse;
 import com.ecofood.core.dto.UserResponse;
 import com.ecofood.core.security.AuthenticationContext;
+import com.ecofood.app.userACL.security.UserAclAccess;
 import com.ecofood.core.service.UserService;
 import jakarta.validation.Valid;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -33,16 +35,20 @@ import org.springframework.web.bind.annotation.RestController;
 public class UserController {
 
   private final UserService userService;
+  private final UserAclAccess access;
 
   @Audited(AuditAction.CREATE)
+  @ResponseStatus(HttpStatus.CREATED)
   @PostMapping
   public ResponseEntity<UserResponse> createUser(@Valid @RequestBody UserCreateRequest request) {
+    access.requireCanCreateUser(request);
     return ResponseEntity.status(HttpStatus.CREATED).body(userService.createUser(request));
   }
 
   /** Basic-info section of the "Edit User" modal — see UserDetailResponse. */
   @GetMapping("/{userId}")
   public ResponseEntity<UserDetailResponse> getById(@PathVariable String userId) {
+    access.requireCanViewUser(userId);
     return ResponseEntity.ok(userService.getById(userId));
   }
 
@@ -50,6 +56,7 @@ public class UserController {
   @PostMapping("/{userId}/tenant-assignments")
   public ResponseEntity<AssignTenantRolesResponse> assignTenantRoles(
       @PathVariable String userId, @Valid @RequestBody AssignTenantRolesRequest request) {
+    access.requireCanAssignRoles(userId, request);
     return ResponseEntity.ok(userService.assignTenantRoles(userId, request));
   }
 

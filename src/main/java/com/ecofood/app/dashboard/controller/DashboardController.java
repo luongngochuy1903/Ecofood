@@ -18,14 +18,6 @@ public class DashboardController {
   private final DashboardQueryService service;
   private final DashboardAccess access;
   private final com.ecofood.core.client.CoreDashboardInvoiceClient invoices;
-  @GetMapping("/access")
-  public java.util.Map<String, Boolean> dashboardAccess(@RequestParam com.ecofood.core.enums.AccessEntityTypeEnum type) {
-    if (!List.of(com.ecofood.core.enums.AccessEntityTypeEnum.BUSINESS_DASHBOARD,
-        com.ecofood.core.enums.AccessEntityTypeEnum.INVOICE_DASHBOARD,
-        com.ecofood.core.enums.AccessEntityTypeEnum.CUSTOMER_DASHBOARD).contains(type))
-      throw DashboardAccess.error(org.springframework.http.HttpStatus.BAD_REQUEST, "Invalid dashboard type");
-    return java.util.Map.of("allowed", !access.authorizedTenants(type).isEmpty());
-  }
   @GetMapping("/invoices/tenants")
   public List<Option> invoiceTenants() {
     return access.selectableTenants(com.ecofood.core.enums.AccessEntityTypeEnum.INVOICE_DASHBOARD);
@@ -67,7 +59,7 @@ public class DashboardController {
     return invoices.detail(actor.tenant().id(), id);
   }
   @GetMapping("/filters") public Filters filters() { return service.filters(); }
-  @GetMapping({"/summary", "/widget-data"}) public Summary summary(@RequestParam(required = false) String tenantId,
+  @GetMapping("/summary") public Summary summary(@RequestParam(required = false) String tenantId,
       @RequestParam(required = false) String propositionId, @RequestParam String currency,
       @RequestParam(required = false) Integer year, @RequestParam(defaultValue = "QUARTERLY") DashboardPeriodEnum period,
       @RequestParam(required = false) Integer month, @RequestParam(required = false) Integer quarter,

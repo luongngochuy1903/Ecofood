@@ -28,7 +28,7 @@ class TransactionControllerTest {
             .setControllerAdvice(new GlobalExceptionHandler(), new TransactionApiErrors())
             .build();
     try (var auth = mockStatic(AuthenticationContext.class)) {
-      auth.when(AuthenticationContext::getPermissions).thenReturn(List.of("TRANSACTION_READ"));
+      auth.when(AuthenticationContext::getPermissions).thenReturn(List.of("transaction.read.party"));
       auth.when(AuthenticationContext::getClaims)
           .thenReturn(Jwts.claims().subject("caller").add("tenantId", "tenant").build());
       var invoice = new Invoice();

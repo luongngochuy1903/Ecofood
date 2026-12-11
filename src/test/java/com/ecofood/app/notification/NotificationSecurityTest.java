@@ -7,7 +7,6 @@ import static org.mockito.Mockito.*;
 
 import com.ecofood.app.notification.config.NotificationSettings;
 import com.ecofood.app.notification.entity.Notification;
-import com.ecofood.app.notification.entity.NotificationRule;
 import com.ecofood.app.notification.integration.NotificationDirectory;
 import com.ecofood.app.notification.security.NotificationAccess;
 import com.ecofood.app.notification.service.NotificationManagementImpl;
@@ -30,7 +29,7 @@ class NotificationSecurityTest {
   @Test void allAdminRolesCanUseNotificationWithMatchingLiveRoleAndTenantPermissions() {
     var directory=mock(NotificationDirectory.class); var user=user();
     when(directory.user(USER,TENANT)).thenReturn(user);
-    var permissions=List.of(NotificationAccess.READ,NotificationAccess.MANAGE,NotificationAccess.RETRY);
+    var permissions=List.of(NotificationAccess.READ,NotificationAccess.RETRY);
     try(var token=mockStatic(AuthenticationContext.class)) {
       token.when(AuthenticationContext::getTenantId).thenReturn(new ObjectId(TENANT));
       token.when(AuthenticationContext::getUserId).thenReturn(new ObjectId(USER));
@@ -39,7 +38,7 @@ class NotificationSecurityTest {
         when(directory.claims(user,TENANT)).thenReturn(new UserAccessClaims(List.of(role),permissions,List.of()));
         token.when(AuthenticationContext::getRoles).thenReturn(List.of(role));
         var scope=new NotificationAccess(directory).current();
-        assertTrue(scope.read()); assertTrue(scope.manage()); assertTrue(scope.retry()); assertEquals(TENANT,scope.tenant());
+        assertTrue(scope.read()); assertTrue(scope.retry()); assertEquals(TENANT,scope.tenant());
       }
     }
   }
@@ -55,7 +54,7 @@ class NotificationSecurityTest {
   @Test void ecoAdminAllowedOnlyWithMatchingLiveRoleAndPermissionsInCurrentTenant() {
     var directory = mock(NotificationDirectory.class); var user = user();
     when(directory.user(USER, TENANT)).thenReturn(user);
-    var permissions = List.of(NotificationAccess.READ, NotificationAccess.MANAGE, NotificationAccess.RETRY);
+    var permissions = List.of(NotificationAccess.READ, NotificationAccess.RETRY);
     when(directory.claims(user, TENANT)).thenReturn(new UserAccessClaims(List.of("ECO_ADMIN"), permissions, List.of()));
     try (var token = mockStatic(AuthenticationContext.class)) {
       token.when(AuthenticationContext::getTenantId).thenReturn(new ObjectId(TENANT));
@@ -63,13 +62,13 @@ class NotificationSecurityTest {
       token.when(AuthenticationContext::getRoles).thenReturn(List.of("ECO_ADMIN"));
       token.when(AuthenticationContext::getPermissions).thenReturn(permissions);
       var scope = new NotificationAccess(directory).current();
-      assertTrue(scope.manage()); assertTrue(scope.read()); assertTrue(scope.retry()); assertEquals(TENANT, scope.tenant());
+      assertTrue(scope.read()); assertTrue(scope.retry()); assertEquals(TENANT, scope.tenant());
       token.when(AuthenticationContext::getPermissions).thenReturn(List.of());
       var noPermissions = new NotificationAccess(directory).current();
-      assertFalse(noPermissions.manage()); assertFalse(noPermissions.read()); assertFalse(noPermissions.retry());
+      assertFalse(noPermissions.read()); assertFalse(noPermissions.retry());
       token.when(AuthenticationContext::getPermissions).thenReturn(permissions);
       when(directory.claims(user, TENANT)).thenReturn(new UserAccessClaims(List.of("ECO_ADMIN"), List.of(), List.of()));
-      assertFalse(new NotificationAccess(directory).current().manage());
+      assertFalse(new NotificationAccess(directory).current().read());
       when(directory.claims(user, TENANT)).thenReturn(new UserAccessClaims(List.of("TENANT_ADMIN"), permissions, List.of()));
       var notificationAccess1 = new NotificationAccess(directory);
       assertThrows(ResponseStatusException.class, () -> notificationAccess1.current());
@@ -85,9 +84,9 @@ class NotificationSecurityTest {
     try (var token = mockStatic(AuthenticationContext.class)) {
       token.when(AuthenticationContext::getTenantId).thenReturn(new ObjectId(TENANT)); token.when(AuthenticationContext::getUserId).thenReturn(new ObjectId(USER));
       token.when(AuthenticationContext::getRoles).thenReturn(List.of("TENANT_ADMIN"));
-      token.when(AuthenticationContext::getPermissions).thenReturn(List.of(NotificationAccess.READ, NotificationAccess.MANAGE));
-      var scope = new NotificationAccess(directory).current(); assertTrue(scope.read()); assertFalse(scope.manage());
-      assertThrows(ResponseStatusException.class, scope::requireManage);
+      token.when(AuthenticationContext::getPermissions).thenReturn(List.of(NotificationAccess.READ, NotificationAccess.RETRY));
+      var scope = new NotificationAccess(directory).current(); assertTrue(scope.read()); assertFalse(scope.retry());
+      assertThrows(ResponseStatusException.class, scope::requireRetry);
       when(directory.claims(user, TENANT)).thenReturn(new UserAccessClaims(List.of("TENANT_EMPLOYEE"), List.of(NotificationAccess.READ), List.of()));
       var notificationAccess3 = new NotificationAccess(directory);
       assertThrows(ResponseStatusException.class, () -> notificationAccess3.current());
@@ -105,15 +104,6 @@ class NotificationSecurityTest {
   @Test void recipientMustBeUserInExactTenantAndNotDeleted() {
     var user = user(); assertTrue(NotificationDirectory.belongs(user, TENANT)); assertFalse(NotificationDirectory.belongs(user, OTHER));
     user.setDeleted(true); assertFalse(NotificationDirectory.belongs(user, TENANT));
-  }
-  @Test void ruleCannotReferenceOutOfScopeUserOrUnapprovedEmail() {
-    var directory = mock(NotificationDirectory.class); var resolver = new NotificationRecipients(directory, settings());
-    var recipients1 = rule().getRecipients();
-    assertThrows(ResponseStatusException.class, () -> resolver.validate(recipients1, OTHER));
-    var recipient = new NotificationDtos.Recipients(List.of(), List.of(), List.of(), false, List.of("approved@example.org"));
-    resolver.validate(recipient, TENANT); assertThrows(ResponseStatusException.class, () -> resolver.validate(recipient, OTHER));
-    var recipients2 = new NotificationDtos.Recipients(List.of(), List.of(), List.of(), false, List.of("attacker@example.org"));
-    assertThrows(ResponseStatusException.class, () -> resolver.validate(recipients2, TENANT));
   }
   @Test void missingEmailSkippedAndNeverUsesSubmittedBy() {
     var directory = mock(NotificationDirectory.class); var user = user(); user.setEmail(null); when(directory.user(USER, TENANT)).thenReturn(user);
@@ -134,11 +124,8 @@ class NotificationSecurityTest {
     var rule = rule(); rule.setRecipients(new NotificationDtos.Recipients(List.of(USER), List.of("TENANT_ADMIN"), List.of(), false, List.of()));
     assertEquals(1, new NotificationRecipients(directory, settings()).resolve(rule, invoice()).size());
   }
-  @Test void templateOnlyAcceptsSupportedPlaceholdersAndRemovesHeaderNewlines() {
-    var template = new NotificationTemplate(); template.validate("Invoice {invoiceNumber}", "Amount {totalAmount}");
-    assertThrows(ResponseStatusException.class, () -> template.validate("Subject\r\nBcc:other", "body"));
-    assertThrows(ResponseStatusException.class, () -> template.validate("Subject {profit}", "body"));
-    assertThrows(ResponseStatusException.class, () -> template.validate("Subject", "Malformed {customer.email}"));
+  @Test void templateRemovesHeaderNewlinesAndRefusesMissingValues() {
+    var template = new NotificationTemplate();
     assertEquals("Invoice a  Bcc:other", template.render("Invoice {invoiceNumber}", Map.of("invoiceNumber", "a\r\nBcc:other"), true));
     Map<String, String> values = Map.of();
     assertThrows(IllegalStateException.class, () -> template.render("Amount {totalAmount}", values, false));
@@ -160,23 +147,19 @@ class NotificationSecurityTest {
   }
   @Test void apiQueriesAreTenantScopedAndManualRetryCannotRetrySent() {
     var mongo = mock(MongoTemplate.class); var access = mock(NotificationAccess.class);
-    when(access.current()).thenReturn(new NotificationAccess.Scope(TENANT, USER, true, true, true));
-    var service = new NotificationManagementImpl(mongo, access, mock(NotificationRecipients.class), mock(NotificationDirectory.class), settings(), new NotificationTemplate());
+    when(access.current()).thenReturn(new NotificationAccess.Scope(TENANT, USER, true, true));
+    var service = new NotificationManagementImpl(mongo, access);
     var sent = delivery(); sent.setStatus("SENT"); when(mongo.findOne(any(Query.class), eq(Notification.class))).thenReturn(sent);
     var retryRequest1 = new NotificationDtos.RetryRequest(false);
     assertThrows(ResponseStatusException.class, () -> service.retry("delivery", retryRequest1));
     var query = org.mockito.ArgumentCaptor.forClass(Query.class); verify(mongo).findOne(query.capture(), eq(Notification.class)); assertEquals(TENANT, query.getValue().getQueryObject().getString("tenantId"));
-    when(mongo.findOne(any(Query.class), eq(NotificationRule.class))).thenReturn(null);
-    var enabledRequest1 = new NotificationDtos.EnabledRequest(true, 1);
-    assertThrows(ResponseStatusException.class, () -> service.enable("other-tenant-rule", enabledRequest1));
-    verify(mongo, never()).findAndModify(any(), any(), any(), eq(NotificationRule.class));
   }
   @Test void ambiguousDeliveryRequiresExplicitAcknowledgment() {
     var mongo = mock(MongoTemplate.class); var access = mock(NotificationAccess.class);
-    when(access.current()).thenReturn(new NotificationAccess.Scope(TENANT, USER, true, true, true));
+    when(access.current()).thenReturn(new NotificationAccess.Scope(TENANT, USER, true, true));
     var failed = delivery(); failed.setStatus("FAILED"); failed.setDeliveryUncertain(true);
     when(mongo.findOne(any(Query.class), eq(Notification.class))).thenReturn(failed);
-    var service = new NotificationManagementImpl(mongo, access, mock(NotificationRecipients.class), mock(NotificationDirectory.class), settings(), new NotificationTemplate());
+    var service = new NotificationManagementImpl(mongo, access);
     var retryRequest2 = new NotificationDtos.RetryRequest(false);
     assertThrows(ResponseStatusException.class, () -> service.retry("delivery", retryRequest2));
     verify(mongo, never()).findAndModify(any(), any(), any(), eq(Notification.class));

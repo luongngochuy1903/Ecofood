@@ -6,6 +6,7 @@ import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -16,7 +17,7 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
-/** Onboarding/auth-bootstrap endpoints stay open; everything else requires an internal access token. */
+/** Auth and pre-login lookup endpoints stay open; everything else requires an internal access token. */
 @Configuration
 @EnableMethodSecurity
 @RequiredArgsConstructor
@@ -32,26 +33,15 @@ public class SecurityConfig {
         .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .authorizeHttpRequests(
             auth ->
-                auth.requestMatchers("/api/v1/users/directory", "/api/v1/users/{userId}")
-                    .authenticated()
-                    .requestMatchers(
-                        // Only the exact onboarding/pre-login lookups tenants
-                        // needs public — everything else under
-                        // /api/v1/tenants/** (directory, /{id}, ...) falls
-                        // through to the final anyRequest().authenticated()
-                        // below, same as any other tenant-module endpoint.
-                        // /api/v1/users/** stays fully permitAll otherwise
-                        // (unlike tenants, not yet cleaned up to an exact
-                        // public list) except for these two carve-outs.
-                        "/api/v1/tenants",
+                auth.requestMatchers(
+                        // Only the exact pre-login lookups are public —
+                        // everything else (tenants, enterprises, users,
+                        // permissions, groups, ...) falls through to the
+                        // final anyRequest().authenticated() below.
                         "/api/v1/tenants/login-info",
                         "/api/v1/tenants/domain-availability",
                         "/api/v1/tenants/root",
-                        "/api/v1/enterprises/**",
-                        "/api/v1/users/**",
                         "/api/v1/auth/**",
-                        "/api/v1/permissions/**",
-                        "/api/v1/groups/**",
                         "/v3/api-docs/**",
                         "/swagger-ui/**",
                         "/swagger-ui.html",
@@ -61,6 +51,11 @@ public class SecurityConfig {
                         // unauthenticated — without this it reports the
                         // container unhealthy even when the app is fine
                         "/actuator/health/**")
+                    .permitAll()
+                    // Bootstrap of the very first (ECO) tenant, before any
+                    // account exists — TenantServiceImpl.onboardTenant rejects
+                    // every other anonymous onboarding with 401.
+                    .requestMatchers(HttpMethod.POST, "/api/v1/tenants")
                     .permitAll()
                     .anyRequest()
                     .authenticated())

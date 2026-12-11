@@ -34,6 +34,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @ExtendWith(MockitoExtension.class)
 class UserControllerTest {
 
+  @org.mockito.Mock private com.ecofood.app.userACL.security.UserAclAccess access;
+
   // 32+ raw bytes, base64-encoded — matches AuthenticationContext/jwt.secret's
   // documented >=32-byte requirement for HS256 (see AuthenticationContextTest).
   private static final String SECRET =
@@ -45,7 +47,7 @@ class UserControllerTest {
 
   @BeforeEach
   void setUp() {
-    mockMvc = MockMvcBuilders.standaloneSetup(new UserController(userService)).build();
+    mockMvc = MockMvcBuilders.standaloneSetup(new UserController(userService, access)).build();
   }
 
   @AfterEach

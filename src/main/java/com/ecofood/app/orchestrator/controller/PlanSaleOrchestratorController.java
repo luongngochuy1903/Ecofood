@@ -39,6 +39,7 @@ public class PlanSaleOrchestratorController {
   }
 
   @Audited(AuditAction.CREATE)
+  @ResponseStatus(HttpStatus.CREATED)
   @PostMapping
   public ResponseEntity<PlanSaleOrchestratorResponse> create(
       @PathVariable String propositionId, @Valid @RequestBody PlanSaleOrchestratorRequest r) {

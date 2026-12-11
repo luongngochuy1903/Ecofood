@@ -13,10 +13,9 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 @RequiredArgsConstructor
 public class NotificationAccess {
-  public static final String READ = "NOTIFICATION_READ", MANAGE = "NOTIFICATION_RULE_MANAGE", RETRY = "NOTIFICATION_RETRY";
+  public static final String READ = "notification.read.party", RETRY = "notification.retry.party";
   private final NotificationDirectory directory;
-  public record Scope(String tenant, String actor, boolean manage, boolean read, boolean retry) {
-    public void requireManage() { if (!manage) throw denied(); }
+  public record Scope(String tenant, String actor, boolean read, boolean retry) {
     public void requireRead() { if (!read) throw denied(); }
     public void requireRetry() { requireRead(); if (!retry) throw denied(); }
   }
@@ -33,7 +32,7 @@ public class NotificationAccess {
       if (!admin) throw denied();
       Set<String> permissions = new HashSet<>(live.permissions());
       permissions.retainAll(Optional.ofNullable(AuthenticationContext.getPermissions()).orElse(List.of()));
-      return new Scope(tenant, actor, permissions.contains(MANAGE), permissions.contains(READ), permissions.contains(RETRY));
+      return new Scope(tenant, actor, permissions.contains(READ), permissions.contains(RETRY));
     } catch (ResponseStatusException e) { throw e; }
     catch (RuntimeException e) { throw denied(); }
   }

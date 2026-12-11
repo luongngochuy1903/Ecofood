@@ -41,5 +41,6 @@ newrelic/*
 
 *.md
 class(2).drawio
+.$class(2).drawio.bkp
 
 docs/*

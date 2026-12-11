@@ -146,6 +146,7 @@ public class DataAccessRuleServiceImpl implements DataAccessRuleService {
     var types = selectedTypes(request.getAccessEntityTypes(), request.getAccessEntityType(), request.getAccessLevel());
     if (types != null || request.getAccessEntityType() != com.ecofood.core.enums.AccessEntityTypeEnum.Product)
       validateUsers(request.getBusinessEntityId(), request.getUserIds());
+    else requireTenantInScope(request.getBusinessEntityId());
     TenantResponse tenant = tenantQueryClient.getById(request.getBusinessEntityId());
 
     long sequence = sequenceGeneratorService.generateSequence(Group.SEQUENCE_NAME);
@@ -218,7 +219,16 @@ public class DataAccessRuleServiceImpl implements DataAccessRuleService {
     if (!ALLOWED_LEVELS.contains(aclService.getMaxLevel())) {
       throw new ForbiddenException("Caller's role level does not grant access to data access rules");
     }
-    return toDetailResponse(loadAccessControlGroup(id));
+    Group group = loadAccessControlGroup(id);
+    requireTenantInScope(ruleTenant(group));
+    return toDetailResponse(group);
+  }
+
+  private void requireTenantInScope(String tenantId) {
+    RoleLevel level = aclService.getMaxLevel();
+    if (level != RoleLevel.SYSTEM && !resolveScopedTenantIds(level).contains(new ObjectId(tenantId))) {
+      throw new ForbiddenException("Tenant is outside caller scope");
+    }
   }
 
   /** Only the rule's own creator (Group.createdBy, set by Mongo auditing off the internal token's subject) may update it. */

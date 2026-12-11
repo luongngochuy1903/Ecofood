@@ -1,5 +1,6 @@
 package com.ecofood.app.transaction.dto;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.math.BigDecimal;
@@ -34,6 +35,8 @@ public final class BatchTransactionDtos {
   public record Transaction(@NotEmpty @Size(max=100) List<@NotNull @Valid Receipt> invoices) {}
   public record Receipt(Map<String, Object> invoiceHolder,
       @NotEmpty @Size(max=100) List<@NotNull @Valid Item> items) {}
+  /** Named in the API document so it does not collide with CustomerDtos.Item. */
+  @Schema(name = "BatchTransactionItem")
   public record Item(@NotBlank @Size(max=100) String planId,
       @NotNull @DecimalMin("1") @DecimalMax("1000000") @Digits(integer=7,fraction=0) BigDecimal quantity,
       @org.springframework.data.mongodb.core.mapping.Field(targetType=org.springframework.data.mongodb.core.mapping.FieldType.DECIMAL128)

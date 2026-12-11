@@ -53,6 +53,7 @@ public class PropositionController {
     }
 
     @Audited(AuditAction.CREATE)
+    @ResponseStatus(HttpStatus.CREATED)
     @PostMapping
     public ResponseEntity<PropositionResponse> create(
             @Valid @RequestBody PropositionCreateRequest r) {
@@ -74,6 +75,7 @@ public class PropositionController {
     }
 
     @Audited(AuditAction.CREATE)
+    @ResponseStatus(HttpStatus.CREATED)
     @PostMapping("/{id}/plans")
     public ResponseEntity<PropositionResponse> addPlan(
             @PathVariable String id, @Valid @RequestBody PlanRequest r) {
@@ -140,6 +142,7 @@ public class PropositionController {
     }
 
     @Audited(AuditAction.CREATE)
+    @ResponseStatus(HttpStatus.CREATED)
     @PostMapping("/{id}/plans/{planId}/versions")
     public ResponseEntity<PropositionResponse> version(
             @PathVariable String id,

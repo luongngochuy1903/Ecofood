@@ -7,7 +7,6 @@ import com.ecofood.app.notification.integration.NotificationAudience;
 import com.ecofood.app.notification.integration.NotificationDirectory;
 import com.ecofood.app.transaction.entity.Invoice;
 import com.ecofood.app.userACL.entity.UserEntity;
-import com.ecofood.core.dto.NotificationDtos;
 import java.util.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -20,30 +19,12 @@ public class NotificationRecipients {
   private List<NotificationAudience> audiences = List.of();
   @org.springframework.beans.factory.annotation.Autowired
   public void setAudiences(List<NotificationAudience> values) { audiences = List.copyOf(values); }
-  public void validateEvent(String event, NotificationDtos.Recipients config, String tenant) {
-    var audience = audiences.stream().filter(a -> a.supports(event)).findFirst();
-    if (audience.isPresent()) audience.get().validate(event,config,tenant);
-    else if (!"INVOICE_PAID".equals(event) || Boolean.TRUE.equals(config.complaintCustomer())) throw NotificationTemplate.bad("Unsupported event recipients");
-  }
   public List<Recipient> resolve(NotificationRule rule, Invoice invoice, com.ecofood.app.submission.entity.Submission event) {
     return audiences.stream().filter(a -> a.supports(event.event())).findFirst().map(a -> a.resolve(rule,event))
         .orElseGet(() -> "INVOICE_PAID".equals(event.event()) ? resolve(rule,invoice) : List.of());
   }
   public record Recipient(String email, String userId) {}
   static List<String> safe(List<String> values) { return values == null ? List.of() : values; }
-  public void validate(NotificationDtos.Recipients recipients, String tenant) {
-    if (recipients == null) throw NotificationTemplate.bad("recipients is required");
-    for (List<String> values : List.of(safe(recipients.userIds()), safe(recipients.roles()), safe(recipients.permissions()), safe(recipients.emails())))
-      if (values.size() > 100 || values.stream().anyMatch(v -> v == null || v.isBlank() || v.length() > 254)) throw NotificationTemplate.bad("Invalid recipients list");
-    for (String id : safe(recipients.userIds())) if (directory.user(id, tenant) == null) throw NotificationTemplate.bad("Recipient does not belong to the Tenant");
-    for (String email : safe(recipients.emails())) {
-      if (!NotificationSettings.validEmail(email) || !settings.approved(tenant).contains(NotificationSettings.canonical(email))) {
-        throw NotificationTemplate.bad("Email is not approved for the Tenant");
-      }
-    }
-    if (!recipients.invoiceCustomer() && !Boolean.TRUE.equals(recipients.complaintCustomer()) && safe(recipients.userIds()).isEmpty() && safe(recipients.roles()).isEmpty()
-        && safe(recipients.permissions()).isEmpty() && safe(recipients.emails()).isEmpty()) throw NotificationTemplate.bad("At least one recipient source is required");
-  }
   public List<Recipient> resolve(NotificationRule rule, Invoice invoice) {
     Map<String, Recipient> recipients = new TreeMap<>();
     addExplicitUsers(rule, invoice, recipients);

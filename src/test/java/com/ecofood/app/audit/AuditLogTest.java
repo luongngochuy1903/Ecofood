@@ -35,7 +35,7 @@ class AuditLogTest {
     var tenant = new ObjectId();
     var actor = new ObjectId();
     var user = mock(UserEntity.class);
-    var permission = List.of("AUDIT_LOG_READ");
+    var permission = List.of("audit_log.read.party");
     var filter = new Filter("employee", null, null, null, null, null, 0, 25);
     when(directory.user(actor.toHexString(), tenant.toHexString())).thenReturn(user);
     try (var ctx = mockStatic(AuthenticationContext.class)) {
@@ -106,7 +106,7 @@ class AuditLogTest {
     var known = new ObjectId().toHexString();
     var removed = new ObjectId().toHexString();
     var user = mock(UserEntity.class);
-    var permission = List.of("AUDIT_LOG_READ");
+    var permission = List.of("audit_log.read.party");
     var filter = new Filter(null, null, null, null, null, null, 0, 25);
     when(directory.user(admin.toHexString(), tenant.toHexString())).thenReturn(user);
     when(directory.claims(user, tenant.toHexString())).thenReturn(new UserAccessClaims(List.of("TENANT_ADMIN"), permission, List.of()));

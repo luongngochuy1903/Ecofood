@@ -95,9 +95,10 @@ class UserAccessServiceImplTest {
 
     assertThat(claims.roles()).containsExactlyInAnyOrder("TENANT_ADMIN", "VIEWER");
     assertThat(claims.permissions()).containsExactlyInAnyOrder("tenants.write.any", "tenants.read.any",
-        "CATALOG_API_READ", "CATALOG_API_MANAGE", "CATALOG_API_PUBLISH", "CATALOG_API_GRANT", "TRANSACTION_SUBMIT", "DASHBOARD_READ",
-        "NOTIFICATION_READ", "NOTIFICATION_RULE_MANAGE", "NOTIFICATION_RETRY", "AUDIT_LOG_READ",
-        "TRANSACTION_READ", "CUSTOMER_RECEIPT_ISSUE", "COMPLAINT_READ", "COMPLAINT_MANAGE", "COMPLAINT_ASSIGN", "DASHBOARD_READ_PARTNERS");
+        "tenant.create.party", "user.create.party", "user.update.party",
+        "transaction.read.party", "transaction.create.party",
+        "complaint.read.party", "complaint.update.party", "complaint.assign.party",
+        "dashboard.read.party", "notification.read.party", "notification.retry.party", "audit_log.read.party");
     assertThat(claims.roleGroups()).containsExactly("TENANT");
   }
 
@@ -121,9 +122,10 @@ class UserAccessServiceImplTest {
     UserAccessClaims claims = userAccessService.resolveAccess(userId, tenantId);
 
     assertThat(claims.permissions()).containsExactlyInAnyOrder(
-        "CATALOG_API_READ", "CATALOG_API_MANAGE", "CATALOG_API_PUBLISH", "CATALOG_API_GRANT", "TRANSACTION_SUBMIT", "DASHBOARD_READ",
-        "NOTIFICATION_READ", "NOTIFICATION_RULE_MANAGE", "NOTIFICATION_RETRY", "AUDIT_LOG_READ",
-        "TRANSACTION_READ", "CUSTOMER_RECEIPT_ISSUE", "COMPLAINT_READ", "COMPLAINT_MANAGE", "COMPLAINT_ASSIGN", "DASHBOARD_READ_PARTNERS");
+        "tenant.create.party", "user.create.party", "user.update.party",
+        "transaction.read.party", "transaction.create.party",
+        "complaint.read.party", "complaint.update.party", "complaint.assign.party",
+        "dashboard.read.party", "notification.read.party", "notification.retry.party", "audit_log.read.party");
     assertThat(claims.roleGroups()).isEmpty();
   }
 
@@ -138,14 +140,14 @@ class UserAccessServiceImplTest {
       when(userRoleRepository.findByUserIdAndTenantId(user, tenant)).thenReturn(Optional.of(assignment));
       when(rolePermissionRepository.findByRoleId(role)).thenReturn(Optional.empty());
       var permissions = service.resolveAccess(user, tenant).permissions();
-      if (code.endsWith("_ADMIN")) assertThat(permissions).contains("DASHBOARD_READ", "NOTIFICATION_READ", "NOTIFICATION_RULE_MANAGE", "NOTIFICATION_RETRY", "AUDIT_LOG_READ");
-      else assertThat(permissions).doesNotContain("DASHBOARD_READ", "NOTIFICATION_READ", "NOTIFICATION_RULE_MANAGE", "NOTIFICATION_RETRY", "AUDIT_LOG_READ");
-      if (code.endsWith("_ADMIN")) assertThat(permissions).contains("DASHBOARD_READ_PARTNERS",
-          "TRANSACTION_READ", "TRANSACTION_SUBMIT", "CUSTOMER_RECEIPT_ISSUE",
-          "COMPLAINT_READ", "COMPLAINT_MANAGE", "COMPLAINT_ASSIGN", "CATALOG_API_READ",
-          "CATALOG_API_MANAGE", "CATALOG_API_PUBLISH", "CATALOG_API_GRANT");
-      else assertThat(permissions).doesNotContain("DASHBOARD_READ_PARTNERS", "TRANSACTION_READ",
-          "TRANSACTION_SUBMIT", "CUSTOMER_RECEIPT_ISSUE", "COMPLAINT_MANAGE");
+      if (code.endsWith("_ADMIN")) assertThat(permissions).contains(
+        "tenant.create.party", "user.create.party", "user.update.party",
+        "transaction.read.party", "transaction.create.party",
+        "complaint.read.party", "complaint.update.party", "complaint.assign.party",
+        "dashboard.read.party", "notification.read.party", "notification.retry.party", "audit_log.read.party");
+      else assertThat(permissions).isEmpty();
+      if (code.equals("ECO_ADMIN")) assertThat(permissions).contains("tenant.create.any", "role.create.any", "user.update.any");
+      else assertThat(permissions).noneMatch(permission -> permission.endsWith(".any"));
     }
   }
 
@@ -161,7 +163,7 @@ class UserAccessServiceImplTest {
     var deleted = Permission.builder().code("retired.permission").build();
     deleted.setDeleted(true);
     when(permissionRepository.findAll()).thenReturn(List.of(custom, deleted,
-        Permission.builder().code("TRANSACTION_READ").build(), Permission.builder().code(" ").build(),
+        Permission.builder().code("transaction.read.party").build(), Permission.builder().code(" ").build(),
         Permission.builder().build()));
     var claims = service().resolveAccess(user, tenant);
     assertThat(claims.permissions()).contains("products.read.own").doesNotContain("retired.permission", " ", null);
@@ -179,8 +181,8 @@ class UserAccessServiceImplTest {
           UserRole.builder().userId(user).tenantId(tenant)
               .roles(List.of(UserRole.EmbeddedRole.builder().id(role).code(code).build())).build()));
       when(rolePermissionRepository.findByRoleId(role)).thenReturn(Optional.of(RolePermission.builder()
-          .roleId(role).permissions(List.of(RolePermission.EmbeddedPermission.builder().code("TRANSACTION_READ").build())).build()));
-      assertThat(service().resolveAccess(user, tenant).permissions()).containsExactly("TRANSACTION_READ");
+          .roleId(role).permissions(List.of(RolePermission.EmbeddedPermission.builder().code("transaction.read.party").build())).build()));
+      assertThat(service().resolveAccess(user, tenant).permissions()).containsExactly("transaction.read.party");
     }
     verifyNoInteractions(permissionRepository);
   }

@@ -90,7 +90,7 @@ public class CustomerServiceImpl implements CustomerService, CustomerQueryServic
 
   /**
    * Two distinct ownership signals, matched independently:
-   *  - invoiceHolder.userId — the legacy receipt-claim flow (CustomerReceiptServiceImpl.claim),
+   *  - invoiceHolder.userId — invoices claimed through the removed receipt flow,
    *    stamped by an already-logged-in Customer, so it's scoped to the tenant they claimed it in.
    *  - invoiceHolder.customerId — the newer auto-link-at-submit flow
    *    (BatchTransactionService/BatchSalePlanResolver.matchCustomer), stamped with no Customer
