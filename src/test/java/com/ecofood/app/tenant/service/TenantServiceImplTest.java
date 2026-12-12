@@ -107,6 +107,9 @@ class TenantServiceImplTest {
     ReflectionTestUtils.setField(tenantService, "smtpStarttls", "false");
     ReflectionTestUtils.setField(tenantService, "smtpUser", "");
     ReflectionTestUtils.setField(tenantService, "smtpPassword", "");
+    // Onboarding requires a signed-in caller (except the first ECO tenant).
+    authenticateWithTenantId(new ObjectId().toHexString());
+    org.mockito.Mockito.lenient().when(aclService.getMaxLevel()).thenReturn(RoleLevel.SYSTEM);
   }
 
   @AfterEach
@@ -120,6 +123,7 @@ class TenantServiceImplTest {
     String token =
         Jwts.builder()
             .claim("tenantId", tenantId)
+            .claim("permissions", java.util.List.of("tenant.create.any", "tenant.create.party"))
             .issuedAt(new Date())
             .expiration(new Date(System.currentTimeMillis() + 60_000))
             .signWith(key)
@@ -161,6 +165,67 @@ class TenantServiceImplTest {
     when(tenantKeycloakService.createClient(eq(realmResource), any(ClientRepresentation.class))).thenReturn(clientId);
     when(sequenceGeneratorService.generateSequence(TenantEntity.SEQUENCE_NAME)).thenReturn(1L);
     when(userClient.createUser(any())).thenReturn(UserResponse.builder().userId(userId).build());
+  }
+
+  @Test
+  void anonymousCallerCanOnboardTheFirstEcoTenant() {
+    AuthenticationContext.unload();
+    stubTenantSaveAssignsId();
+    stubKeycloakAndDownstreamCalls("client-1", new ObjectId().toHexString());
+
+    TenantOnboardResponse response = tenantService.onboardTenant(basicRequest(PartnerTypeEnum.ECO));
+
+    assertThat(response.getClientId()).isEqualTo("client-1");
+  }
+
+  @Test
+  void anonymousCallerCannotOnboardAnotherEcoTenant() {
+    AuthenticationContext.unload();
+    when(tenantRepository.existsByPartnerTypePartnerTypeCode(PartnerTypeEnum.ECO.name())).thenReturn(true);
+
+    assertThatThrownBy(() -> tenantService.onboardTenant(basicRequest(PartnerTypeEnum.ECO)))
+        .hasMessageContaining("401");
+    verify(tenantRepository, never()).save(any());
+  }
+
+  @Test
+  void anonymousCallerCannotOnboardANonEcoTenant() {
+    AuthenticationContext.unload();
+
+    assertThatThrownBy(() -> tenantService.onboardTenant(basicRequest(PartnerTypeEnum.ENTERPRISE)))
+        .hasMessageContaining("401");
+    verify(tenantRepository, never()).save(any());
+  }
+
+  @Test
+  void enterpriseCanOnboardItsOwnRegionalEnterprise() {
+    String callerTenantId = new ObjectId().toHexString();
+    authenticateWithTenantId(callerTenantId);
+    when(aclService.getMaxLevel()).thenReturn(RoleLevel.ENTERPRISE);
+    TenantOnboardRequest request = basicRequest(PartnerTypeEnum.REGIONAL_ENTERPRISE);
+    request.setRelatedEnterpriseId(callerTenantId);
+    // Reaching the sequence step means authorization passed.
+    when(sequenceGeneratorService.generateSequence(anyString())).thenThrow(new IllegalStateException("authorized"));
+
+    assertThatThrownBy(() -> tenantService.onboardTenant(request)).hasMessage("authorized");
+  }
+
+  @Test
+  void enterpriseCannotOnboardATenantThatIsNotItsChild() {
+    when(aclService.getMaxLevel()).thenReturn(RoleLevel.ENTERPRISE);
+
+    assertThatThrownBy(() -> tenantService.onboardTenant(basicRequest(PartnerTypeEnum.ECOSYSTEM_PARTNER)))
+        .isInstanceOf(ForbiddenException.class);
+    verify(tenantRepository, never()).save(any());
+  }
+
+  @Test
+  void tenantLevelCallerCannotOnboard() {
+    when(aclService.getMaxLevel()).thenReturn(RoleLevel.TENANT);
+
+    assertThatThrownBy(() -> tenantService.onboardTenant(basicRequest(PartnerTypeEnum.BRAND)))
+        .isInstanceOf(ForbiddenException.class);
+    verify(tenantRepository, never()).save(any());
   }
 
   @Test
@@ -454,6 +519,34 @@ class TenantServiceImplTest {
     verify(tenantKeycloakService).createRealm(captor.capture());
     assertThat(captor.getValue().getSmtpServer()).doesNotContainKey("user");
     assertThat(captor.getValue().getSmtpServer()).doesNotContainKey("password");
+  }
+
+  @Test
+  void getByIdRejectsATenantOutsideTheCallersScope() {
+    ObjectId id = new ObjectId();
+    TenantEntity other = TenantEntity.builder().tenantName("Other").build();
+    other.setId(id);
+    when(tenantRepository.findById(id)).thenReturn(Optional.of(other));
+    when(aclService.getMaxLevel()).thenReturn(RoleLevel.TENANT);
+
+    assertThatThrownBy(() -> tenantService.getById(id.toHexString())).isInstanceOf(ForbiddenException.class);
+  }
+
+  @Test
+  void tenantListIsRefusedBelowMasterTenantLevel() {
+    when(aclService.getMaxLevel()).thenReturn(RoleLevel.TENANT);
+
+    assertThatThrownBy(() -> tenantService.listTenants(null)).isInstanceOf(ForbiddenException.class);
+  }
+
+  @Test
+  void tenantListLeavesOutTenantsOutsideTheCallersScope() {
+    TenantEntity other = TenantEntity.builder().tenantName("Other").build();
+    other.setId(new ObjectId());
+    when(tenantRepository.findAll()).thenReturn(List.of(other));
+    when(aclService.getMaxLevel()).thenReturn(RoleLevel.MASTER_TENANT);
+
+    assertThat(tenantService.listTenants(null)).isEmpty();
   }
 
   @Test

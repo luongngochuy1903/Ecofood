@@ -20,11 +20,11 @@ public class TransactionController {
   @GetMapping("/transactions")
   public Page<Invoice> list(
       @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
-    return service.list(access.require("TRANSACTION_READ").tenant(), page, size);
+    return service.list(access.require("transaction.read.party").tenant(), page, size);
   }
 
   @GetMapping("/transactions/{id}")
   public Invoice detail(@PathVariable String id) {
-    return service.detail(access.require("TRANSACTION_READ").tenant(), id);
+    return service.detail(access.require("transaction.read.party").tenant(), id);
   }
 }

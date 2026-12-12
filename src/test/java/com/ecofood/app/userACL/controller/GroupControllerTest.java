@@ -23,13 +23,15 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 @ExtendWith(MockitoExtension.class)
 class GroupControllerTest {
 
+  @org.mockito.Mock private com.ecofood.app.userACL.security.UserAclAccess access;
+
   @Mock private GroupService groupService;
 
   private MockMvc mockMvc;
 
   @BeforeEach
   void setUp() {
-    mockMvc = MockMvcBuilders.standaloneSetup(new GroupController(groupService)).build();
+    mockMvc = MockMvcBuilders.standaloneSetup(new GroupController(groupService, access)).build();
   }
 
   @Test

@@ -19,7 +19,7 @@ class NotificationReadTest {
   private final NotificationAccess access = mock(NotificationAccess.class);
   private final NotificationReadService service = new NotificationReadService(mongo, access);
 
-  private void allowed() { when(access.current()).thenReturn(new NotificationAccess.Scope("tenant", "user", false, true, false)); }
+  private void allowed() { when(access.current()).thenReturn(new NotificationAccess.Scope("tenant", "user", true, false)); }
 
   @Test void countsUnreadForTheWholeTenant() {
     allowed();
@@ -46,7 +46,7 @@ class NotificationReadTest {
     verify(mongo, never()).updateFirst(any(Query.class), any(Update.class), eq(Notification.class));
   }
   @Test void deniedReadPermissionDoesNotQueryOrWriteAnything() {
-    when(access.current()).thenReturn(new NotificationAccess.Scope("tenant", "user", false, false, false));
+    when(access.current()).thenReturn(new NotificationAccess.Scope("tenant", "user", false, false));
     assertThrows(ResponseStatusException.class, service::unreadCount);
     assertThrows(ResponseStatusException.class, () -> service.markRead("notice"));
     verifyNoInteractions(mongo);

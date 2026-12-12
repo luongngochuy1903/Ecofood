@@ -1,7 +1,6 @@
 package com.ecofood.app.notification.entity;
 
 import com.ecofood.core.dto.NotificationDtos;
-import com.ecofood.core.dto.NotificationRuleView;
 import java.time.Instant;
 import java.util.List;
 import lombok.Data;
@@ -11,7 +10,7 @@ import org.springframework.data.mongodb.core.mapping.Document;
 @Data
 @org.springframework.data.annotation.TypeAlias("com.ecofood.app.notification.NotificationRule")
 @Document("notification_rule")
-public class NotificationRule implements NotificationRuleView {
+public class NotificationRule {
   @Id private String id;
   private String tenantId;
   private String name;

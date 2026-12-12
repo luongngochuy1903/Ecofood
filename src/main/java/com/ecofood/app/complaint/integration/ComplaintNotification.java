@@ -15,7 +15,6 @@ import com.ecofood.app.notification.service.ComplaintEmailRenderer;
 import com.ecofood.app.notification.service.NotificationRecipients;
 import com.ecofood.app.submission.entity.Submission;
 import com.ecofood.app.submission.repository.SubmissionRepository;
-import com.ecofood.core.dto.NotificationDtos;
 import com.ecofood.core.enums.ComplaintTypeEnum;
 import java.security.*;
 import java.util.*;
@@ -142,46 +141,6 @@ public class ComplaintNotification implements NotificationAudience {
       throw new IllegalStateException("INVALID_EVENT_SOURCE");
     }
     return c;
-  }
-
-  @Override
-  public void validate(String event, NotificationDtos.Recipients r, String tenant) {
-    var actor = access.current();
-    actor.requireManage();
-    if (!actor.tenantId().equals(tenant)) {
-      throw ComplaintAccess.denied();
-    }
-    if (r.invoiceCustomer() || !safe(r.emails()).isEmpty()) {
-      throw bad("Complaint recipients must be scoped users/roles; no external emails or Invoice customer selector");
-    }
-    if (COMPLAINT_RESOLVED.equals(event)) {
-      validateResolvedRecipients(r);
-    } else {
-      validateCreatedRecipients(actor, r, tenant);
-    }
-  }
-
-  private void validateResolvedRecipients(NotificationDtos.Recipients r) {
-    if (!Boolean.TRUE.equals(r.complaintCustomer()) || !safe(r.userIds()).isEmpty() || !safe(r.roles()).isEmpty() || !safe(r.permissions()).isEmpty()) {
-      throw bad("COMPLAINT_RESOLVED requires only complaintCustomer=true");
-    }
-  }
-
-  private void validateCreatedRecipients(ComplaintAccess.Actor actor, NotificationDtos.Recipients r, String tenant) {
-    if (Boolean.TRUE.equals(r.complaintCustomer())) {
-      throw bad("COMPLAINT_CREATED is for queue Admins only");
-    }
-    for (String id : safe(r.userIds())) {
-      if (actor.types().stream().noneMatch(t -> access.eligible(id, tenant, t))) {
-        throw bad("Recipient is not an eligible queue Admin");
-      }
-    }
-    for (String role : safe(r.roles())) {
-      if (!(role.equals("TENANT_ADMIN") && actor.types().contains(ComplaintTypeEnum.TENANT))
-          && !(role.equals("ECO_ADMIN") && actor.types().contains(ComplaintTypeEnum.ECOSYSTEM))) {
-        throw bad("Role is not an eligible queue Admin");
-      }
-    }
   }
 
   @Override

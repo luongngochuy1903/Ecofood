@@ -14,6 +14,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -42,6 +43,7 @@ public class DataAccessRuleController {
   }
 
   @Audited(AuditAction.CREATE)
+  @ResponseStatus(HttpStatus.CREATED)
   @PostMapping
   public ResponseEntity<DataAccessRuleResponse> create(@Valid @RequestBody CreateDataAccessRuleRequest request) {
     return ResponseEntity.status(HttpStatus.CREATED).body(dataAccessRuleService.create(request));
@@ -69,6 +71,7 @@ public class DataAccessRuleController {
   }
 
   @Audited(AuditAction.DELETE)
+  @ResponseStatus(HttpStatus.NO_CONTENT)
   @DeleteMapping("/{id}")
   public ResponseEntity<Void> delete(@PathVariable String id) {
     dataAccessRuleService.delete(id);

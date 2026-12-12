@@ -22,13 +22,15 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 @ExtendWith(MockitoExtension.class)
 class PermissionControllerTest {
 
+  @org.mockito.Mock private com.ecofood.app.userACL.security.UserAclAccess access;
+
   @Mock private PermissionService permissionService;
 
   private MockMvc mockMvc;
 
   @BeforeEach
   void setUp() {
-    mockMvc = MockMvcBuilders.standaloneSetup(new PermissionController(permissionService)).build();
+    mockMvc = MockMvcBuilders.standaloneSetup(new PermissionController(permissionService, access)).build();
   }
 
   @Test

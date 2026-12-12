@@ -86,27 +86,6 @@ class DashboardApiTest {
     new DashboardController(mock(DashboardServiceImpl.class),access,invoices).invoiceDetail("invoice",DashboardFixtures.B);
     verify(invoices).detail(DashboardFixtures.B,"invoice");
   }
-  @Test void dashboardAccessReportsMissingCustomerRuleWithoutReadingData() throws Exception {
-    var service = mock(DashboardServiceImpl.class); var access = mock(DashboardAccess.class); var invoices = mock(CoreDashboardInvoiceClient.class);
-    var mvc = MockMvcBuilders.standaloneSetup(new DashboardController(service,access,invoices)).build();
-    mvc.perform(get("/api/v1/dashboard/access").param("type","CUSTOMER_DASHBOARD"))
-        .andExpect(status().isOk()).andExpect(jsonPath("$.allowed").value(false));
-    verify(access).authorizedTenants(com.ecofood.core.enums.AccessEntityTypeEnum.CUSTOMER_DASHBOARD);
-    verifyNoInteractions(service,invoices);
-  }
-  @Test void dashboardAccessReportsGrantedCustomerRule() throws Exception {
-    var access = mock(DashboardAccess.class);
-    when(access.authorizedTenants(com.ecofood.core.enums.AccessEntityTypeEnum.CUSTOMER_DASHBOARD)).thenReturn(java.util.List.of(DashboardFixtures.actor(false)));
-    var mvc = MockMvcBuilders.standaloneSetup(new DashboardController(mock(DashboardServiceImpl.class),access,mock(CoreDashboardInvoiceClient.class))).build();
-    mvc.perform(get("/api/v1/dashboard/access").param("type","CUSTOMER_DASHBOARD"))
-        .andExpect(status().isOk()).andExpect(jsonPath("$.allowed").value(true));
-  }
-  @Test void dashboardAccessRejectsUnrelatedEntityTypes() throws Exception {
-    var access = mock(DashboardAccess.class);
-    var mvc = MockMvcBuilders.standaloneSetup(new DashboardController(mock(DashboardServiceImpl.class),access,mock(CoreDashboardInvoiceClient.class))).build();
-    mvc.perform(get("/api/v1/dashboard/access").param("type","Product")).andExpect(status().isBadRequest());
-    verifyNoInteractions(access);
-  }
   @Test void summaryAcceptsMultipleCheckboxTenantIds() throws Exception {
     var service = mock(DashboardServiceImpl.class);
     var mvc = MockMvcBuilders.standaloneSetup(new DashboardController(service,mock(DashboardAccess.class),mock(CoreDashboardInvoiceClient.class))).build();

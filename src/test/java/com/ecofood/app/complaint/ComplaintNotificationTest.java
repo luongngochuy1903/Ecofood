@@ -161,15 +161,6 @@ class ComplaintNotificationTest {
     var forged=new Submission("forged",event.event(),event.createdAt(),ECO,"COMPLAINT",c.getId(),null,null,null,0);
     assertThrows(IllegalStateException.class,()->adapter.resolve(r,forged));
   }
-  @Test void complaintRuleValidationBlocksExternalAndUnrelatedCustomerEmails() {
-    var resolved=new NotificationDtos.Recipients(List.of(),List.of(),List.of(),false,List.of(),true);
-    assertDoesNotThrow(()->adapter.validate("COMPLAINT_RESOLVED",resolved,TENANT));
-    assertThrows(ResponseStatusException.class,()->adapter.validate("COMPLAINT_CREATED",resolved,TENANT));
-    var recipients1 = new NotificationDtos.Recipients(List.of(OTHER),List.of(),List.of(),false,List.of(),true);
-    assertThrows(ResponseStatusException.class,()-> adapter.validate("COMPLAINT_RESOLVED", recipients1, TENANT));
-    var recipients2 = new NotificationDtos.Recipients(List.of(),List.of("TENANT_ADMIN"),List.of(),false,List.of("external@example.org"));
-    assertThrows(ResponseStatusException.class,()-> adapter.validate("COMPLAINT_CREATED", recipients2, TENANT));
-  }
   @Test void everyEligibleQueueAdminReceivesEmailEvenWhenOldRuleSelectsOnlyOne() {
     var second=new UserEntity(); second.setId(new ObjectId(OTHER)); second.setEmail("second@example.org");
     when(directory.users(TENANT)).thenReturn(List.of(admin,second)); when(directory.user(OTHER,TENANT)).thenReturn(second);

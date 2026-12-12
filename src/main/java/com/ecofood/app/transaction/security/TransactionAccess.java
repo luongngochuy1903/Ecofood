@@ -38,8 +38,8 @@ public class TransactionAccess {
   public BatchActor requireSubmitPermission() {
     var permissions = AuthenticationContext.getPermissions();
     var claims = AuthenticationContext.getClaims();
-    if (permissions == null || !permissions.contains("TRANSACTION_SUBMIT") || claims == null)
-      throw new ForbiddenException("TRANSACTION_SUBMIT required");
+    if (permissions == null || !permissions.contains("transaction.create.party") || claims == null)
+      throw new ForbiddenException("transaction.create.party required");
     return new BatchActor(claims.get("tenantId", String.class), claims.getSubject());
   }
 }

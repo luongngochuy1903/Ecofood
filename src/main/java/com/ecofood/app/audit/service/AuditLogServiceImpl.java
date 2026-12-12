@@ -27,8 +27,8 @@ public class AuditLogServiceImpl implements AuditLogService {
       var live = directory.claims(user, tenant);
       var roles = AuthenticationContext.getRoles();
       var permissions = AuthenticationContext.getPermissions();
-      if (roles != null && permissions != null && permissions.contains("AUDIT_LOG_READ")
-          && live.permissions().contains("AUDIT_LOG_READ")
+      if (roles != null && permissions != null && permissions.contains("audit_log.read.party")
+          && live.permissions().contains("audit_log.read.party")
           && ADMINS.stream().anyMatch(role -> live.roles().contains(role) && roles.contains(role))) return tenant;
     }
     throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Access denied.");

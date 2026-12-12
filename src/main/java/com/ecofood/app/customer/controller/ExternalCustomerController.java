@@ -14,8 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Pre-transaction customer identification — a distribution partner hands us
  * a customer's email; see ExternalCustomerService javadoc for the whole
- * flow. Distinct from CustomerReceiptController, which issues a receipt QR
- * for an already-paid Invoice.
+ * flow.
  */
 @RestController
 @RequiredArgsConstructor

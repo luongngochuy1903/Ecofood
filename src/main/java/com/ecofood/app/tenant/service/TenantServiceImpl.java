@@ -137,6 +137,17 @@ public class TenantServiceImpl implements TenantService {
   @Override
   public TenantOnboardResponse onboardTenant(TenantOnboardRequest request) {
     long t0 = System.nanoTime();
+    // Anonymous callers may only bootstrap the platform: onboard the ECO
+    // tenant while none exists yet (there is no account to sign in with
+    // before that). Every other onboarding requires a signed-in caller.
+    if (AuthenticationContext.getToken() == null
+        && (request.getPartnerTypeCode() != PartnerTypeEnum.ECO
+            || tenantRepository.existsByPartnerTypePartnerTypeCode(PartnerTypeEnum.ECO.name()))) {
+      throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
+    }
+    if (AuthenticationContext.getToken() != null) {
+      requireOnboardingAccess(request);
+    }
     // ECO is the platform admin tenant — not scoped to any Enterprise/
     // Master/Tenant hierarchy (see PartnerTypeEnum.ECO javadoc). It is meant
     // to be the very first tenant ever onboarded, and exactly one may ever
@@ -325,6 +336,53 @@ public class TenantServiceImpl implements TenantService {
         .build();
   }
 
+  /**
+   * tenant.create.any (SYSTEM level only) onboards any tenant; tenant.create.party
+   * lets an Enterprise or Master tenant onboard a child of its own tenant.
+   */
+  private void requireOnboardingAccess(TenantOnboardRequest request) {
+    RoleLevel level = aclService.getMaxLevel();
+    List<String> permissions = AuthenticationContext.getPermissions();
+    if (permissions == null) {
+      permissions = List.of();
+    }
+    if (level == RoleLevel.SYSTEM && permissions.contains("tenant.create.any")) {
+      return;
+    }
+    if ((level != RoleLevel.ENTERPRISE && level != RoleLevel.MASTER_TENANT)
+        || !permissions.contains("tenant.create.party")) {
+      throw new ForbiddenException("Missing tenant.create.party permission");
+    }
+    if (!isChildOfTenant(request, level, AuthenticationContext.getTenantId().toHexString())) {
+      throw new ForbiddenException("Caller may only onboard its own child tenants");
+    }
+  }
+
+  /**
+   * The two child shapes the onboarding form sends: a Regional Enterprise
+   * attached to an Enterprise (relatedEnterpriseId), or a Brand/Ecosystem
+   * Partner that is the caller's sub-tenant (MASTER_TENANT relation).
+   */
+  private boolean isChildOfTenant(TenantOnboardRequest request, RoleLevel level, String parentTenantId) {
+    var relations = request.getPartyRelationships();
+    return switch (request.getPartnerTypeCode()) {
+      case REGIONAL_ENTERPRISE ->
+          level == RoleLevel.ENTERPRISE
+              && parentTenantId.equals(request.getRelatedEnterpriseId())
+              && (relations == null || relations.isEmpty());
+      case BRAND, ECOSYSTEM_PARTNER ->
+          request.getTenantType() == TenantTypeEnum.SUB_TENANT
+              && relations != null
+              && !relations.isEmpty()
+              && relations.stream()
+                  .allMatch(
+                      r ->
+                          r.getRelationshipTypeCode() == RelationshipTypeEnum.MASTER_TENANT
+                              && parentTenantId.equals(r.getToTenantId()));
+      case ECO, ENTERPRISE -> false;
+    };
+  }
+
   private static long ms(long fromNanos, long toNanos) {
     return (toNanos - fromNanos) / 1_000_000;
   }
@@ -335,7 +393,30 @@ public class TenantServiceImpl implements TenantService {
         tenantRepository
             .findById(new ObjectId(tenantId))
             .orElseThrow(() -> new IllegalArgumentException("Tenant not found: " + tenantId));
+    requireViewAccess(tenant);
     return toResponse(tenant);
+  }
+
+  /** ECO sees every tenant; anyone else their own tenant, the tenants under it, and its master. */
+  private void requireViewAccess(TenantEntity tenant) {
+    if (aclService.getMaxLevel() == RoleLevel.SYSTEM) {
+      return;
+    }
+    ObjectId callerTenantId = AuthenticationContext.getTenantId();
+    if (!isWithinCallersScope(tenant, callerTenantId)
+        && !isMasterOf(tenant, callerTenantId)
+        && !directoryScope.isInRegionalBranch(tenant, callerTenantId)) {
+      throw new ForbiddenException("Caller is not allowed to view this tenant");
+    }
+  }
+
+  private boolean isMasterOf(TenantEntity tenant, ObjectId callerTenantId) {
+    return tenantRepository.findById(callerTenantId).stream()
+        .flatMap(caller -> caller.getPartyRelationships().stream())
+        .anyMatch(
+            relation ->
+                RelationshipTypeEnum.MASTER_TENANT.getCode().equals(relation.getRelationshipTypeCode())
+                    && tenant.getId().equals(relation.getToPartyId()));
   }
 
   @Override
@@ -389,10 +470,27 @@ public class TenantServiceImpl implements TenantService {
                     && callerTenantId.equals(relation.getToPartyId()));
   }
 
+  /** ECO lists every tenant; an Enterprise or Master Tenant only those in its scope; nobody else. */
   @Override
   public List<TenantResponse> listTenants(TenantTypeEnum tenantType) {
+    RoleLevel level = aclService.getMaxLevel();
+    if (level != RoleLevel.SYSTEM && level != RoleLevel.ENTERPRISE && level != RoleLevel.MASTER_TENANT) {
+      throw new ForbiddenException("Caller's role level does not grant access to the tenant list");
+    }
     List<TenantEntity> tenants =
         tenantType != null ? tenantRepository.findByTenantType(tenantType) : tenantRepository.findAll();
+    if (level != RoleLevel.SYSTEM) {
+      ObjectId callerTenantId = AuthenticationContext.getTenantId();
+      // Looked up once: asking per tenant costs several database round trips each.
+      Set<ObjectId> regional = directoryScope.regionalTenantIds(callerTenantId);
+      tenants =
+          tenants.stream()
+              .filter(
+                  tenant ->
+                      isWithinCallersScope(tenant, callerTenantId)
+                          || regional.stream().anyMatch(id -> isWithinCallersScope(tenant, id)))
+              .toList();
+    }
     return tenants.stream().map(this::toResponse).collect(Collectors.toList());
   }
 

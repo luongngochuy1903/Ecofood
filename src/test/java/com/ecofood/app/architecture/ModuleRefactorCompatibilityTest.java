@@ -2,9 +2,7 @@ package com.ecofood.app.architecture;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.ecofood.app.catalog.entity.ApiPublication;
 import com.ecofood.app.complaint.entity.Complaint;
-import com.ecofood.app.customer.entity.CustomerInvoice;
 import com.ecofood.app.customer.entity.CustomerUser;
 import com.ecofood.app.notification.entity.Notification;
 import com.ecofood.app.notification.entity.NotificationRule;
@@ -30,9 +28,7 @@ import org.springframework.data.mongodb.core.mapping.MongoMappingContext;
 class ModuleRefactorCompatibilityTest {
   static Stream<Arguments> documents() {
     return Stream.of(
-        Arguments.of(new ApiPublication(), "com.ecofood.app.catalog.ApiPublication"),
         Arguments.of(new Complaint(), "com.ecofood.app.complaint.Complaint"),
-        Arguments.of(new CustomerInvoice(), "com.ecofood.app.customer.CustomerInvoice"),
         Arguments.of(new CustomerUser(), "com.ecofood.app.customer.CustomerUser"),
         Arguments.of(new Notification(), "com.ecofood.app.notification.Notification"),
         Arguments.of(new NotificationRule(), "com.ecofood.app.notification.NotificationRule"),
@@ -44,7 +40,7 @@ class ModuleRefactorCompatibilityTest {
     var conversions = new PropositionMongoConfiguration().propositionMongoConversions();
     var context = new MongoMappingContext();
     context.setSimpleTypeHolder(conversions.getSimpleTypeHolder());
-    context.setInitialEntitySet(Set.of(ApiPublication.class, Complaint.class, CustomerInvoice.class,
+    context.setInitialEntitySet(Set.of(Complaint.class, Invoice.class,
         CustomerUser.class, Notification.class, NotificationRule.class,
         SubmissionNotificationState.class, PlanSaleOrchestrator.class));
     context.afterPropertiesSet();
@@ -65,22 +61,18 @@ class ModuleRefactorCompatibilityTest {
   }
 
   @Test
-  void freshConverterResolvesLegacyCustomerInvoiceSubtypeBeforeAnyWrite() {
-    var receipt = new Document("_id", "receipt").append("requestId", "request").append("tokenHash", "hash");
+  void invoicesStoredUnderTheRemovedCustomerInvoiceTypeStillReadAsInvoice() {
     var stored = new Document("_id", "invoice")
         .append("_class", "com.ecofood.app.customer.CustomerInvoice")
-        .append("tenantId", "tenant")
-        .append("customerReceipt", receipt);
+        .append("tenantId", "tenant");
     var invoice = converter().read(Invoice.class, stored);
-    var customerInvoice = assertInstanceOf(CustomerInvoice.class, invoice);
-    assertEquals("receipt", customerInvoice.getCustomerReceipt().id());
+    assertEquals(Invoice.class, invoice.getClass());
     assertEquals("tenant", invoice.getTenantId());
   }
 
   static Stream<Arguments> responses() {
     return Stream.of(Arguments.of(new Complaint(), ComplaintView.class, "handoffs"),
-        Arguments.of(new Notification(), NotificationView.class, "leaseToken"),
-        Arguments.of(new NotificationRule(), NotificationRuleView.class, "unrelatedField"));
+        Arguments.of(new Notification(), NotificationView.class, "leaseToken"));
   }
 
   @ParameterizedTest
@@ -95,8 +87,6 @@ class ModuleRefactorCompatibilityTest {
   @Test
   void movedEnumsKeepTheExistingWireValuesAndCase() throws Exception {
     var mapper = new ObjectMapper();
-    assertEquals("\"PRODUCT\"", mapper.writeValueAsString(CatalogTypeEnum.PRODUCT));
-    assertEquals("\"PUBLISHED\"", mapper.writeValueAsString(CatalogPublicationStatusEnum.PUBLISHED));
     assertEquals("\"ECOSYSTEM\"", mapper.writeValueAsString(ComplaintTypeEnum.ECOSYSTEM));
     assertEquals("\"WAITING_REPORTER\"", mapper.writeValueAsString(ComplaintStatusEnum.WAITING_REPORTER));
     assertEquals("\"QUARTERLY\"", mapper.writeValueAsString(DashboardPeriodEnum.QUARTERLY));

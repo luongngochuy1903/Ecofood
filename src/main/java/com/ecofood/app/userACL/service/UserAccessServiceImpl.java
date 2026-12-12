@@ -43,12 +43,20 @@ import org.springframework.stereotype.Service;
 public class UserAccessServiceImpl implements UserAccessService {
   private static final Set<String> ADMIN_ROLES =
       Set.of("ECO_ADMIN", "ENTERPRISE_ADMIN", "MASTER_ADMIN", "TENANT_ADMIN");
-  private static final List<String> ADMIN_PERMISSIONS = List.of(
-      "CATALOG_API_READ", "CATALOG_API_MANAGE", "CATALOG_API_PUBLISH", "CATALOG_API_GRANT",
-      "TRANSACTION_READ", "TRANSACTION_SUBMIT", "CUSTOMER_RECEIPT_ISSUE",
-      "COMPLAINT_READ", "COMPLAINT_MANAGE", "COMPLAINT_ASSIGN",
-      "DASHBOARD_READ", "DASHBOARD_READ_PARTNERS",
-      "NOTIFICATION_READ", "NOTIFICATION_RULE_MANAGE", "NOTIFICATION_RETRY", "AUDIT_LOG_READ");
+  private static final String PLATFORM_ADMIN_ROLE = "ECO_ADMIN";
+  private static final String ANY_SCOPE = ".any";
+  // Codes are resource.action.scope. ".party" = own tenant and sub-tenants: every admin gets these.
+  private static final List<String> PARTY_PERMISSIONS = List.of(
+      "tenant.create.party", "user.create.party", "user.update.party",
+      "transaction.read.party", "transaction.create.party",
+      "complaint.read.party", "complaint.update.party", "complaint.assign.party",
+      "dashboard.read.party", "notification.read.party", "notification.retry.party",
+      "audit_log.read.party");
+  // ".any" = the whole platform: ECO_ADMIN only.
+  private static final List<String> ANY_PERMISSIONS = List.of(
+      "tenant.create.any", "user.create.any", "user.update.any",
+      "role.create.any", "role.update.any",
+      "permission.create.any", "permission.update.any", "group.create.any");
 
   private final UserRoleRepository userRoleRepository;
   private final RolePermissionRepository rolePermissionRepository;
@@ -78,15 +86,21 @@ public class UserAccessServiceImpl implements UserAccessService {
             .distinct()
             .toList();
 
-    // Admins receive all application permissions. Each module still enforces its own data scope,
-    // tenant membership, ownership and business-role requirements.
+    // Admins receive all application permissions, except that platform-wide (".any") ones are
+    // reserved to ECO_ADMIN. Each module still enforces its own data scope, tenant membership,
+    // ownership and business-role requirements.
     if (roleCodes.stream().anyMatch(ADMIN_ROLES::contains)) {
+      boolean platformAdmin = roleCodes.contains(PLATFORM_ADMIN_ROLE);
       Set<String> effectivePermissions = new LinkedHashSet<>(permissionCodes);
-      effectivePermissions.addAll(ADMIN_PERMISSIONS);
+      effectivePermissions.addAll(PARTY_PERMISSIONS);
+      if (platformAdmin) {
+        effectivePermissions.addAll(ANY_PERMISSIONS);
+      }
       permissionRepository.findAll().stream()
           .filter(permission -> !Boolean.TRUE.equals(permission.getDeleted()))
           .map(Permission::getCode)
           .filter(code -> code != null && !code.isBlank())
+          .filter(code -> platformAdmin || !code.endsWith(ANY_SCOPE))
           .sorted()
           .forEach(effectivePermissions::add);
       permissionCodes = List.copyOf(effectivePermissions);

@@ -23,6 +23,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 @ExtendWith(MockitoExtension.class)
 class RoleControllerTest {
 
+  @org.mockito.Mock private com.ecofood.app.userACL.security.UserAclAccess access;
+
   @Mock private RoleService roleService;
   @Mock private RolePermissionService rolePermissionService;
   @Mock private GroupService groupService;
@@ -33,7 +35,7 @@ class RoleControllerTest {
   void setUp() {
     mockMvc =
         MockMvcBuilders.standaloneSetup(
-                new RoleController(roleService, rolePermissionService, groupService))
+                new RoleController(roleService, rolePermissionService, groupService, access))
             .build();
   }
 

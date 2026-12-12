@@ -26,7 +26,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 @RequiredArgsConstructor
 public class DashboardAccessService implements com.ecofood.core.service.DashboardAccessQueryService {
-  public static final String READ = "DASHBOARD_READ", PARTNERS = "DASHBOARD_READ_PARTNERS";
+  public static final String READ = "dashboard.read.party";
   private final MongoTemplate mongo;
   private final UserAccessService users;
   private final CoreTenantQueryClient tenants;

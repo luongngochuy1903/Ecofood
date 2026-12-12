@@ -34,7 +34,7 @@ class BatchTransactionControllerTest {
     try(var auth=mockStatic(AuthenticationContext.class)) {
       auth.when(AuthenticationContext::getPermissions).thenReturn(List.of());
       mvc.perform(post("/api/v1/sales/transactions").contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isForbidden());verifyNoInteractions(service);
-      auth.when(AuthenticationContext::getPermissions).thenReturn(List.of("TRANSACTION_SUBMIT"));
+      auth.when(AuthenticationContext::getPermissions).thenReturn(List.of("transaction.create.party"));
       auth.when(AuthenticationContext::getClaims).thenReturn(Jwts.claims().subject("seller").add("tenantId","tenant").build());
       when(service.submit(eq("tenant"),eq("seller"),any())).thenReturn(new Response(new Result(List.of())));
       mvc.perform(post("/api/v1/sales/transactions").contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isOk()).andExpect(jsonPath("$.transaction.invoices").isArray());
@@ -52,7 +52,7 @@ class BatchTransactionControllerTest {
     var service=mock(BatchTransactionService.class);
     var mvc=MockMvcBuilders.standaloneSetup(controller(service)).setControllerAdvice(new GlobalExceptionHandler(), new TransactionApiErrors()).build();
     try(var auth=mockStatic(AuthenticationContext.class)) {
-      auth.when(AuthenticationContext::getPermissions).thenReturn(List.of("TRANSACTION_SUBMIT"));
+      auth.when(AuthenticationContext::getPermissions).thenReturn(List.of("transaction.create.party"));
       auth.when(AuthenticationContext::getClaims).thenReturn(Jwts.claims().subject("seller").add("tenantId","tenant").build());
       when(service.submit(anyString(),anyString(),any())).thenThrow(new KpiProcessingException("MONGO_TRANSACTIONS_UNSUPPORTED",true));
       mvc.perform(post("/api/v1/sales/transactions").contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("MONGO_TRANSACTIONS_UNSUPPORTED"));
@@ -69,7 +69,7 @@ class BatchTransactionControllerTest {
         """;
     var file = new MockMultipartFile("file", "batch.csv", "text/csv", csv.getBytes(StandardCharsets.UTF_8));
     try(var auth=mockStatic(AuthenticationContext.class)) {
-      auth.when(AuthenticationContext::getPermissions).thenReturn(List.of("TRANSACTION_SUBMIT"));
+      auth.when(AuthenticationContext::getPermissions).thenReturn(List.of("transaction.create.party"));
       auth.when(AuthenticationContext::getClaims).thenReturn(Jwts.claims().subject("seller").add("tenantId","tenant").build());
       when(service.submit(eq("tenant"),eq("seller"),any())).thenReturn(new Response(new Result(List.of())));
       mvc.perform(multipart("/api/v1/sales/transactions/csv").file(file)).andExpect(status().isOk());
@@ -94,7 +94,7 @@ class BatchTransactionControllerTest {
         """;
     var file = new MockMultipartFile("file", "batch.csv", "text/csv", csv.getBytes(StandardCharsets.UTF_8));
     try(var auth=mockStatic(AuthenticationContext.class)) {
-      auth.when(AuthenticationContext::getPermissions).thenReturn(List.of("TRANSACTION_SUBMIT"));
+      auth.when(AuthenticationContext::getPermissions).thenReturn(List.of("transaction.create.party"));
       auth.when(AuthenticationContext::getClaims).thenReturn(Jwts.claims().subject("seller").add("tenantId","tenant").build());
       mvc.perform(multipart("/api/v1/sales/transactions/csv").file(file)).andExpect(status().isBadRequest());
     }
