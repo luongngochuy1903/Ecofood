@@ -2,6 +2,7 @@ package com.ecofood.app.proposition.service;
 
 import com.ecofood.app.proposition.entity.PropositionCurrencySettings;
 import com.ecofood.app.proposition.repository.PropositionCurrencySettingsRepository;
+import com.ecofood.core.client.CoreCurrencyClient;
 import com.ecofood.core.dto.*;
 import java.util.*;
 import lombok.RequiredArgsConstructor;
@@ -14,14 +15,15 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class PropositionCurrencies {
     private final PropositionCurrencySettingsRepository repository;
+    private final CoreCurrencyClient currencies;
 
+    /** The currencies that have a stored exchange rate. */
     public List<String> supportedCurrencies() {
-        return Currency.getAvailableCurrencies().stream()
-                .filter(currency -> currency.getDefaultFractionDigits() >= 0
-                        && currency.getDefaultFractionDigits() <= 4)
-                .map(Currency::getCurrencyCode)
-                .sorted()
-                .toList();
+        return currencies.rates().codes();
+    }
+
+    public String tenantCurrency(ObjectId tenant) {
+        return currencies.tenantCurrency(tenant.toHexString());
     }
 
     public String resolvePlan(ObjectId enterprise, String value) {
@@ -39,11 +41,6 @@ public class PropositionCurrencies {
                                         s.getDefaultCurrency()))
                 .orElseGet(
                         () -> new PropositionCurrencySettingsResponse(null, supportedCurrencies(), "USD"));
-    }
-
-    public String resolve(ObjectId enterprise, String value) {
-        var policy = settings(enterprise);
-        return normalize(value == null || value.isBlank() ? policy.defaultCurrency() : value);
     }
 
     public PropositionCurrencySettingsResponse update(

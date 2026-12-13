@@ -7,7 +7,9 @@ import com.ecofood.app.userACL.entity.*;
 import com.ecofood.app.userACL.entity.PartyToPartyRelationship;
 import com.ecofood.app.userACL.entity.UserCategory;
 import com.ecofood.app.userACL.entity.UserEntity;
+import com.ecofood.core.client.CoreCustomerInvitationClient;
 import com.ecofood.core.client.CoreTenantQueryClient;
+import com.ecofood.core.client.CoreUserClient;
 import com.ecofood.core.dto.CustomerIdentityDtos;
 import com.ecofood.core.service.CustomerIdentityService;
 import com.nimbusds.jwt.JWTClaimsSet;
@@ -18,6 +20,7 @@ import java.util.*;
 import lombok.RequiredArgsConstructor;
 import org.bson.types.ObjectId;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.mongodb.core.MongoOperations;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.*;
 import org.springframework.http.HttpStatus;
@@ -32,6 +35,8 @@ public class CustomerIdentity implements CustomerIdentityService {
   private final CoreTenantQueryClient tenants;
   private final KeycloakTokenVerifier verifier;
   private final CustomerSettings settings;
+  private final CoreUserClient users;
+  private final CoreCustomerInvitationClient invitations;
   private volatile boolean identityIndexReady;
 
   public record ExchangeIdentity(String userId, String tenantId) {}
@@ -172,39 +177,6 @@ public class CustomerIdentity implements CustomerIdentityService {
         && user.getPartyRelationships().stream().anyMatch(r -> "TENANT".equals(r.getRelationshipTypeCode()) && new ObjectId(tenant).equals(r.getToPartyId()));
   }
 
-  /**
-   * Matches a Customer account by email — used both by
-   * ExternalCustomerServiceImpl.issue() (to avoid creating a duplicate
-   * account for an email that's already been onboarded) and by
-   * submit-transaction auto-link (BatchSalePlanResolver.matchCustomer),
-   * matching a Receipt's invoiceHolder.email against it. Ambiguous (more
-   * than one match) or no match both return empty — linking is best-effort,
-   * never a submission error.
-   */
-  public Optional<String> matchByEmail(String email) {
-    if (email == null || email.isBlank()) {
-      return Optional.empty();
-    }
-    var matches = mongo.find(Query.query(Criteria.where(EMAIL).regex("^" + java.util.regex.Pattern.quote(email.trim()) + "$", "i")
-        .and("deleted").ne(true).and("userCategory.userCategoryCode").is("CUSTOMER")), UserEntity.class);
-    return matches.size() == 1 ? Optional.of(matches.get(0).getIdAsString()) : Optional.empty();
-  }
-
-  /**
-   * Syncs a matched Customer's name from submit-transaction's own
-   * invoiceHolder — called only by BatchSalePlanResolver.matchCustomer,
-   * only once a match is already confirmed (never on a miss, never from
-   * bootstrap/guardExchange). A blank or missing value leaves that one
-   * field untouched rather than overwriting a real name with nothing.
-   */
-  public void syncProfileFromInvoiceHolder(String customerId, String firstName, String lastName) {
-    var update = new Update();
-    if (firstName != null && !firstName.isBlank()) update.set("firstName", firstName.trim());
-    if (lastName != null && !lastName.isBlank()) update.set("lastName", lastName.trim());
-    if (update.getUpdateObject().isEmpty()) return;
-    mongo.updateFirst(Query.query(Criteria.where("_id").is(new ObjectId(customerId))), update, UserEntity.class);
-  }
-
   private String email(JWTClaimsSet claims) {
     Object raw = claims.getClaim(EMAIL);
     String email = raw instanceof String s ? s.trim().toLowerCase(Locale.ROOT) : "";
@@ -223,7 +195,65 @@ public class CustomerIdentity implements CustomerIdentityService {
     return text;
   }
 
-  private ObjectId idForEmail(String email) {
+  @Override
+  public String findOrCreate(MongoOperations session, CustomerIdentityDtos.Buyer buyer) {
+    String email = buyer.email().trim().toLowerCase(Locale.ROOT);
+    var matches = session.find(Query.query(Criteria.where(EMAIL).regex("^" + java.util.regex.Pattern.quote(email) + "$", "i")),
+        UserEntity.class);
+    var customers = matches.stream().filter(user -> !Boolean.TRUE.equals(user.getDeleted()) && isCustomer(user)).toList();
+    if (customers.size() > 1) {
+      throw conflict("Email matches more than one Customer account");
+    }
+    String id;
+    boolean hasLogin = false;
+    if (customers.isEmpty()) {
+      if (!matches.isEmpty()) {
+        throw conflict("Email already belongs to another account");
+      }
+      // Derived from the email, so two concurrent sales of one email collide on _id and retry instead of duplicating.
+      id = idForEmail(email).toHexString();
+      users.createCustomer(session, new CustomerIdentityDtos.NewCustomer(id, settings.onboardingTenantId(), email,
+          trimmed(buyer.firstName()), trimmed(buyer.lastName())));
+    } else {
+      var customer = customers.get(0);
+      id = customer.getIdAsString();
+      hasLogin = customer.getExternalLoginId() != null;
+      rename(session, customer, trimmed(buyer.firstName()), trimmed(buyer.lastName()));
+    }
+    if (!hasLogin) {
+      invitations.queue(session, buyer.sellerTenantId(), id, email);
+    }
+    return id;
+  }
+
+  /** The latest invoiceHolder name wins; a missing or blank value keeps the stored one. */
+  private void rename(MongoOperations session, UserEntity customer, String firstName, String lastName) {
+    var update = new Update();
+    if (firstName != null) {
+      update.set("firstName", firstName);
+    }
+    if (lastName != null) {
+      update.set("lastName", lastName);
+    }
+    if (!update.getUpdateObject().isEmpty()) {
+      session.updateFirst(Query.query(Criteria.where("_id").is(customer.getId())), update, UserEntity.class);
+    }
+  }
+
+  private static boolean isCustomer(UserEntity user) {
+    return user.getUserCategory() != null && "CUSTOMER".equals(user.getUserCategory().getUserCategoryCode());
+  }
+
+  private static String trimmed(String value) {
+    return value == null || value.isBlank() ? null : value.trim();
+  }
+
+  private static ResponseStatusException conflict(String reason) {
+    return new ResponseStatusException(HttpStatus.CONFLICT, reason);
+  }
+
+  /** The one id a Customer account may have for an email. */
+  public static ObjectId idForEmail(String email) {
     try {
       return new ObjectId(Arrays.copyOf(MessageDigest.getInstance("SHA-256").digest(("ecofood.customer.identity.v1\n" + email).getBytes(StandardCharsets.UTF_8)), 12));
     } catch (NoSuchAlgorithmException impossible) {

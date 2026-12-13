@@ -71,7 +71,7 @@ public class SaleConfirmationHandoff {
     notice.setRecipientUserId(user.getIdAsString());
     notice.setSendTo(NotificationSettings.canonical(user.getEmail()));
     notice.setSendFrom(settings.from);
-    notice.setSubject("EcoFood: xác nhận tiếp nhận giao dịch");
+    notice.setSubject("EcoFood: Transaction receipt confirmation");
     notice.setContent(confirmationContent(batch));
     notice.setCreatedAt(Instant.now());
     notice.setNextAttemptAt(Instant.now());
@@ -80,9 +80,9 @@ public class SaleConfirmationHandoff {
 
   private String confirmationContent(InvoiceBatchSubmission batch) {
     long rejected = batch.results().stream().filter(r -> !"ACCEPTED".equals(r.result())).count();
-    return "EcoFood đã tiếp nhận thành công " + batch.invoiceIds().size() + " hóa đơn"
-        + ". Số hóa đơn bị từ chối: " + rejected
-        + ". Số liệu thực tế đã được ghi nhận cùng giao dịch.";
+    return "EcoFood has successfully received your submission. Accepted invoices: " + batch.invoiceIds().size()
+        + ". Rejected invoices: " + rejected
+        + ". Actual figures have been recorded with the transaction.";
   }
 
   private void insertNoticeIdempotently(Notification notice) {

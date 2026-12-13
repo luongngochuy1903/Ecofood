@@ -592,9 +592,10 @@ public class PropositionServiceImpl implements PropositionService {
                                 ? null
                                 : validation.id(d.brandId()).toHexString(),
                         partnerIds,
-                        currencies.resolve(p.getEnterpriseId(),
-                                blank(d.currency()) == null && p.getDefinition() != null
-                                        ? p.getDefinition().currency() : d.currency()),
+                        // Never taken from the request: kept once set, else the owning Tenant's own.
+                        p.getDefinition() != null && blank(p.getDefinition().currency()) != null
+                                ? p.getDefinition().currency()
+                                : currencies.tenantCurrency(new ObjectId(owner.id())),
                         d.startDate(),
                         d.endDate(),
                         validation.revenue(d.expectMetrics(), d.expectRevenue()),
@@ -639,7 +640,7 @@ public class PropositionServiceImpl implements PropositionService {
         plan.setCreatedAt(Instant.now());
         plan.setCreatedBy(AuthenticationContext.getUserId());
         stamp(plan);
-        saveFamily(plan, r);
+        saveFamily(plan, r, currencies.tenantCurrency(p.getOwningTenantId()));
         return plan;
     }
 
@@ -662,7 +663,11 @@ public class PropositionServiceImpl implements PropositionService {
         next.setCreatedAt(old.getCreatedAt());
         next.setCreatedBy(old.getCreatedBy());
         stamp(next);
-        saveFamily(next, r);
+        // An existing Plan keeps its stored currency so its amounts keep their meaning.
+        var stored = productProcesses.get(old.getIdAsString());
+        var cost = stored == null ? null : costingOf(stored);
+        saveFamily(next, r, cost == null || cost.currency() == null
+                ? p.getDefinition().currency() : cost.currency());
         return next;
     }
 
@@ -676,7 +681,10 @@ public class PropositionServiceImpl implements PropositionService {
         }
     }
 
-    private void saveFamily(Plan plan, PlanRequest r) {
+    /** Stores the Plan's own product with {@code currency}, whatever the request says. */
+    private void saveFamily(Plan plan, PlanRequest r, String currency) {
+        var c = r.costing();
+        var price = r.pricing();
         productProcesses.save(
                 plan.getIdAsString(),
                 new ProductFamilySaveRequest(
@@ -686,8 +694,11 @@ public class PropositionServiceImpl implements PropositionService {
                         r.imageUrl(),
                         r.ingredients(),
                         r.recipe(),
-                        r.costing(),
-                        r.pricing()));
+                        c == null ? null : new ProductCostingRequest(c.ingredientCost(), c.packagingCost(),
+                                c.laborCost(), c.operationCost(), c.marketingFee(), c.targetMargin(), c.tax(),
+                                currency),
+                        price == null ? null : new ProductPricingRequest(price.sellingPrice(), price.costPrice(),
+                                currency, price.note())));
     }
 
     private void stamp(Plan p) {

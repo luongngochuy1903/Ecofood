@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 class DashboardServiceTest {
   @Test void selectedParentExpandsAuthorizedChildrenAndOverlappingSelectionReadsEachTenantOnce() {
     var access = mock(DashboardAccess.class); var data = mock(DashboardData.class);
+    when(access.current()).thenReturn(actor(false));
     var b = new DashboardActor(USER,tenant(B,false),Set.of(B),false,null);
     var c = new DashboardActor(USER,tenant(OWNER,false),Set.of(OWNER),false,null);
     when(access.scopedTenants(AccessEntityTypeEnum.BUSINESS_DASHBOARD,A)).thenReturn(List.of(b,c));
@@ -22,7 +23,7 @@ class DashboardServiceTest {
     when(data.propositions(b)).thenReturn(List.of(new DashboardProposition(PROP,"Shared","USD",List.of(legacy))));
     when(data.propositions(c)).thenReturn(List.of(new DashboardProposition(PROP,"Shared","USD",List.of(legacy))));
     var selection = new DashboardDtos.Selection(null,null,"USD",2026,DashboardPeriodEnum.QUARTERLY,null,4,false,List.of(A,B));
-    var result = new DashboardServiceImpl(access,data,new DashboardAggregation()).summary(selection);
+    var result = new DashboardServiceImpl(access,data,new DashboardAggregation(com.ecofood.app.transaction.CurrencyFixtures.client("USD")),com.ecofood.app.transaction.CurrencyFixtures.client("USD")).summary(selection);
     assertEquals(Set.of(B,OWNER),new HashSet<>(result.tenantIds()));
     assertEquals(bd("10"),result.metrics().get("revenue").actual());
     verify(data,times(1)).propositions(b); verify(data,times(1)).propositions(c); verifyNoMoreInteractions(data);
@@ -47,7 +48,7 @@ class DashboardServiceTest {
     when(access.scopedTenants(AccessEntityTypeEnum.BUSINESS_DASHBOARD,B)).thenReturn(List.of(child));
     var stored = new EconomicMetricsRequest(11,2026,bd("5"),bd("30"),null,bd("10"),null,bd("250"),B,"USD");
     when(data.propositions(child)).thenReturn(List.of(new DashboardProposition(PROP,"Proposition","USD",List.of(stored))));
-    var service = new DashboardServiceImpl(access,data,new DashboardAggregation());
+    var service = new DashboardServiceImpl(access,data,new DashboardAggregation(com.ecofood.app.transaction.CurrencyFixtures.client("USD")),com.ecofood.app.transaction.CurrencyFixtures.client("USD"));
     var selection = new DashboardDtos.Selection(B,PROP,"USD",2026,DashboardPeriodEnum.QUARTERLY,null,4,false);
     var summary = service.summary(selection); var trend = service.trends(selection);
     assertEquals(bd("250"),summary.metrics().get("revenue").actual());
@@ -62,6 +63,7 @@ class DashboardServiceTest {
   }
   @Test void multipleTenantsSumDistinctActualRowsAndCountSharedLegacyTotalsOnce() {
     var access = mock(DashboardAccess.class); var data = mock(DashboardData.class);
+    when(access.current()).thenReturn(actor(false));
     var b = new DashboardActor(USER,tenant(B,false),Set.of(B),false,null);
     var c = new DashboardActor(USER,tenant(OWNER,false),Set.of(OWNER),false,null);
     when(access.scopedTenants(AccessEntityTypeEnum.BUSINESS_DASHBOARD,B)).thenReturn(List.of(b));
@@ -71,7 +73,7 @@ class DashboardServiceTest {
     var rowC = new EconomicMetricsRequest(11,2026,bd("30"),bd("30"),null,bd("30"),null,bd("30"),OWNER,"USD");
     when(data.propositions(b)).thenReturn(List.of(new DashboardProposition(PROP,"Shared proposition","USD",List.of(legacy,rowB))));
     when(data.propositions(c)).thenReturn(List.of(new DashboardProposition(PROP,"Shared proposition","USD",List.of(legacy,rowC))));
-    var service = new DashboardServiceImpl(access,data,new DashboardAggregation());
+    var service = new DashboardServiceImpl(access,data,new DashboardAggregation(com.ecofood.app.transaction.CurrencyFixtures.client("USD")),com.ecofood.app.transaction.CurrencyFixtures.client("USD"));
     var selection = new DashboardDtos.Selection(null,PROP,"USD",2026,DashboardPeriodEnum.QUARTERLY,null,4,false,List.of(B,OWNER,B));
     assertEquals(2,selection.tenantIds().size());
     var summary = service.summary(selection);
@@ -83,14 +85,14 @@ class DashboardServiceTest {
     var access = mock(DashboardAccess.class); var data = mock(DashboardData.class);
     when(access.scopedTenants(AccessEntityTypeEnum.BUSINESS_DASHBOARD,B)).thenReturn(List.of(new DashboardActor(USER,tenant(B,false),Set.of(B),false,null)));
     when(access.scopedTenants(AccessEntityTypeEnum.BUSINESS_DASHBOARD,OWNER)).thenReturn(List.of());
-    var service = new DashboardServiceImpl(access,data,new DashboardAggregation());
+    var service = new DashboardServiceImpl(access,data,new DashboardAggregation(com.ecofood.app.transaction.CurrencyFixtures.client("USD")),com.ecofood.app.transaction.CurrencyFixtures.client("USD"));
     var s = new DashboardDtos.Selection(null,null,"USD",2026,DashboardPeriodEnum.QUARTERLY,null,4,false,List.of(B,OWNER));
     assertThrows(org.springframework.web.server.ResponseStatusException.class,()->service.summary(s));
     verifyNoInteractions(data);
   }
   @Test void emptyOrAmbiguousMultiTenantSelectionIsRejected() {
     var data = mock(DashboardData.class); var access = mock(DashboardAccess.class);
-    var service = new DashboardServiceImpl(access,data,new DashboardAggregation());
+    var service = new DashboardServiceImpl(access,data,new DashboardAggregation(com.ecofood.app.transaction.CurrencyFixtures.client("USD")),com.ecofood.app.transaction.CurrencyFixtures.client("USD"));
     assertThrows(org.springframework.web.server.ResponseStatusException.class,()->service.summary(new DashboardDtos.Selection(null,null,"USD",2026,DashboardPeriodEnum.QUARTERLY,null,4,false,List.of())));
     assertThrows(org.springframework.web.server.ResponseStatusException.class,()->service.summary(new DashboardDtos.Selection(A,null,"USD",2026,DashboardPeriodEnum.QUARTERLY,null,4,false,List.of(B))));
     verifyNoInteractions(data,access);
@@ -105,7 +107,7 @@ class DashboardServiceTest {
         List.of(parent,child,unavailable),
         List.of(new DashboardDtos.Option(A,"Parent",true,List.of(B)),new DashboardDtos.Option(B,"Child"),new DashboardDtos.Option(OWNER,"Unavailable",false))));
     when(data.propositions(child)).thenReturn(List.of(new DashboardProposition(PROP,"Prop","USD",List.of())));
-    var result = new DashboardServiceImpl(access,data,new DashboardAggregation()).filters();
+    var result = new DashboardServiceImpl(access,data,new DashboardAggregation(com.ecofood.app.transaction.CurrencyFixtures.client("USD")),com.ecofood.app.transaction.CurrencyFixtures.client("USD")).filters();
     assertEquals(3,result.tenants().size());
     assertTrue(result.tenants().get(0).accessible()); assertTrue(result.tenants().get(1).accessible());
     assertFalse(result.tenants().get(2).accessible());
@@ -114,6 +116,7 @@ class DashboardServiceTest {
   }
   @Test void regionalEnterpriseUsesPropositionTargetWhilePartnerUsesItsOwnTarget() {
     var access = mock(DashboardAccess.class); var data = mock(DashboardData.class);
+    when(access.current()).thenReturn(actor(false));
     var regionalRef = new PropositionTenantReference(A,"Regional",ENTERPRISE,PartnerTypeEnum.REGIONAL_ENTERPRISE,TenantTypeEnum.STANDALONE,List.of(A,B),List.of(),false);
     var regional = new DashboardActor(USER,regionalRef,Set.of(A),false,null);
     var partner = new DashboardActor(USER,tenant(B,false),Set.of(B),false,null);
@@ -125,7 +128,7 @@ class DashboardServiceTest {
     var general = new EconomicMetricsRequest(null,2026,bd("100"),bd("100"),null,bd("100"),4,bd("100"),null,"USD");
     var own = new EconomicMetricsRequest(null,2026,bd("8"),bd("8"),null,bd("8"),4,bd("8"),B,"USD");
     when(data.propositions(partner)).thenReturn(List.of(new DashboardProposition(PROP,"Prop","USD",List.of(actual),List.of(general,own))));
-    var service = new DashboardServiceImpl(access,data,new DashboardAggregation());
+    var service = new DashboardServiceImpl(access,data,new DashboardAggregation(com.ecofood.app.transaction.CurrencyFixtures.client("USD")),com.ecofood.app.transaction.CurrencyFixtures.client("USD"));
     var byRegional = service.summary(new DashboardDtos.Selection(A,null,"USD",2026,DashboardPeriodEnum.QUARTERLY,null,4,false));
     assertEquals(bd("100"),byRegional.metrics().get("revenue").expected());
     var byPartner = service.summary(new DashboardDtos.Selection(B,null,"USD",2026,DashboardPeriodEnum.QUARTERLY,null,4,false));
@@ -141,7 +144,7 @@ class DashboardServiceTest {
   @Test void monthlyIsRejected() {
     var access = mock(DashboardAccess.class);
     when(access.current(AccessEntityTypeEnum.BUSINESS_DASHBOARD,A)).thenReturn(actor(false));
-    var service = new DashboardServiceImpl(access,mock(DashboardData.class),new DashboardAggregation());
+    var service = new DashboardServiceImpl(access,mock(DashboardData.class),new DashboardAggregation(com.ecofood.app.transaction.CurrencyFixtures.client("USD")),com.ecofood.app.transaction.CurrencyFixtures.client("USD"));
     assertThrows(org.springframework.web.server.ResponseStatusException.class,()->service.summary(selection(DashboardPeriodEnum.MONTHLY)));
   }
 }

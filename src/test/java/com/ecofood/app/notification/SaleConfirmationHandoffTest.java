@@ -35,7 +35,7 @@ class SaleConfirmationHandoffTest {
   @Test void oneBatchQueuesOneEmailForVerifiedDirectorySellerNotAnEmailFromPayload() {
     seller(); handoff.deliver(batch());var captor=ArgumentCaptor.forClass(Notification.class); verify(mongo).insert(captor.capture());
     var notice=captor.getValue();assertEquals("seller@example.org",notice.getSendTo());assertEquals("batch",notice.getSubmissionId());
-    assertTrue(notice.getContent().contains("2 hóa đơn"));assertEquals("PENDING",notice.getStatus());
+    assertTrue(notice.getContent().contains("Accepted invoices: 2"));assertEquals("PENDING",notice.getStatus());
     verify(mongo).updateFirst(any(Query.class),argThat((Update u)->Boolean.FALSE.equals(u.getUpdateObject().get("$set",org.bson.Document.class).get("sellerConfirmation.pending"))),eq(InvoiceBatchSubmission.class));
   }
   @Test void missingSellerOrCustomerIdentityCannotReceiveSellingConfirmation() {

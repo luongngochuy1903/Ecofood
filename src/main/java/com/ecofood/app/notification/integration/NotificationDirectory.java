@@ -28,6 +28,13 @@ public class NotificationDirectory {
     UserEntity user = mongo.findById(new ObjectId(id), UserEntity.class);
     return belongs(user, tenant) ? user : null;
   }
+  /** A live Customer account, whichever Tenant it belongs to; invitations are filed under the selling Tenant. */
+  public UserEntity customer(String id) {
+    if (!ObjectId.isValid(id)) return null;
+    UserEntity user = mongo.findById(new ObjectId(id), UserEntity.class);
+    return user != null && !Boolean.TRUE.equals(user.getDeleted()) && user.getUserCategory() != null
+        && "CUSTOMER".equals(user.getUserCategory().getUserCategoryCode()) ? user : null;
+  }
   /** Display names for the given user ids within a tenant; deleted users keep their name for history. */
   public Map<String, String> displayNames(Collection<String> ids, String tenant) {
     var objectIds = ids.stream().filter(ObjectId::isValid).map(ObjectId::new).distinct().toList();

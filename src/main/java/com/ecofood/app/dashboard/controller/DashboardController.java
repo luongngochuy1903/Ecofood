@@ -60,7 +60,7 @@ public class DashboardController {
   }
   @GetMapping("/filters") public Filters filters() { return service.filters(); }
   @GetMapping("/summary") public Summary summary(@RequestParam(required = false) String tenantId,
-      @RequestParam(required = false) String propositionId, @RequestParam String currency,
+      @RequestParam(required = false) String propositionId, @RequestParam(required = false) String currency,
       @RequestParam(required = false) Integer year, @RequestParam(defaultValue = "QUARTERLY") DashboardPeriodEnum period,
       @RequestParam(required = false) Integer month, @RequestParam(required = false) Integer quarter,
       @RequestParam(defaultValue = "false") boolean propositionTotal, @RequestParam(required = false) String planId,
@@ -68,7 +68,7 @@ public class DashboardController {
     rejectPlan(planId); return service.summary(selection(tenantId, propositionId, currency, year, period, new PeriodInput(month, quarter), propositionTotal, tenantIds));
   }
   @GetMapping("/trends") public List<Summary> trends(@RequestParam(required = false) String tenantId,
-      @RequestParam(required = false) String propositionId, @RequestParam String currency,
+      @RequestParam(required = false) String propositionId, @RequestParam(required = false) String currency,
       @RequestParam(required = false) Integer year, @RequestParam(defaultValue = "QUARTERLY") DashboardPeriodEnum period,
       @RequestParam(required = false) Integer month, @RequestParam(required = false) Integer quarter,
       @RequestParam(defaultValue = "false") boolean propositionTotal, @RequestParam(required = false) String planId,
@@ -76,7 +76,7 @@ public class DashboardController {
     rejectPlan(planId); return service.trends(selection(tenantId, propositionId, currency, year, period, new PeriodInput(month, quarter), propositionTotal, tenantIds));
   }
   @GetMapping("/comparison") public Comparison comparison(@RequestParam(required = false) String tenantId,
-      @RequestParam(required = false) String propositionId, @RequestParam String currency,
+      @RequestParam(required = false) String propositionId, @RequestParam(required = false) String currency,
       @RequestParam(required = false) Integer year, @RequestParam(defaultValue = "QUARTERLY") DashboardPeriodEnum period,
       @RequestParam(required = false) Integer month, @RequestParam(required = false) Integer quarter,
       @RequestParam(defaultValue = "false") boolean propositionTotal, @RequestParam(required = false) String planId,

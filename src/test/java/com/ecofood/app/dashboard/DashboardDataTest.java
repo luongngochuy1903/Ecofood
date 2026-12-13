@@ -41,11 +41,11 @@ class DashboardDataTest {
     var propositions = data.propositions(actor);
     assertTrue(propositions.get(0).actualMetrics().stream().allMatch(r -> A.equals(r.tenantId())));
 
-    var aggregation = new DashboardAggregation();
+    var aggregation = new DashboardAggregation(com.ecofood.app.transaction.CurrencyFixtures.client("USD"));
     var summary = aggregation.embedded(new Selection(A, PROP, "USD", 2026,
         DashboardPeriodEnum.YEARLY, null, null, false), A, propositions);
-    assertEquals(bd("2"), summary.metrics().get("totalSalesVolume").actual());
-    assertEquals(bd("-5"), summary.metrics().get("profit").actual());
+    assertEquals(bd("4"), summary.metrics().get("totalSalesVolume").actual()); // the VND row counts too
+    assertEquals(0, summary.metrics().get("profit").actual().compareTo(bd("-5"))); // the VND row rounds to 0.00 USD
     assertEquals("USD", summary.metrics().get("profit").unit());
     var absent = aggregation.embedded(new Selection(A, PROP, "USD", 2027,
         DashboardPeriodEnum.YEARLY, null, null, false), A, propositions);

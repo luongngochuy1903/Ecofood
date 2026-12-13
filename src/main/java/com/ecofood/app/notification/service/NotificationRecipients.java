@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 public class NotificationRecipients {
+  public static final String CUSTOMER_INVITATION = "CUSTOMER_INVITATION";
   private final NotificationDirectory directory;
   private final NotificationSettings settings;
   private List<NotificationAudience> audiences = List.of();
@@ -84,6 +85,11 @@ public class NotificationRecipients {
           && Objects.equals(source.submittedBy(),notification.getRecipientUserId())
           && user!=null && user.getUserCategory()!=null && "PARTNER".equals(user.getUserCategory().getUserCategoryCode())
           && NotificationSettings.validEmail(user.getEmail()) && NotificationSettings.canonical(user.getEmail()).equals(notification.getSendTo());
+    }
+    if (CUSTOMER_INVITATION.equals(notification.getType())) {
+      var user = directory.customer(notification.getRecipientUserId());
+      return user != null && NotificationSettings.validEmail(user.getEmail())
+          && NotificationSettings.canonical(user.getEmail()).equals(notification.getSendTo());
     }
     var audience = audiences.stream().filter(a -> a.supports(notification.getType())).findFirst();
     if (audience.isPresent()) return audience.get().stillAllowed(notification);

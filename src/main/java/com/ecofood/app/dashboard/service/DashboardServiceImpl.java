@@ -11,6 +11,7 @@ import com.ecofood.core.enums.PartnerTypeEnum;
 import com.ecofood.core.service.DashboardQueryService;
 import java.time.LocalDate;
 import java.util.*;
+import com.ecofood.core.client.CoreCurrencyClient;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,12 +25,12 @@ public class DashboardServiceImpl implements DashboardQueryService {
   private final DashboardAccess access;
   private final DashboardData data;
   private final DashboardAggregation aggregation;
+  private final CoreCurrencyClient currencyClient;
   /** propositionTarget: compare against the Proposition-level expected values instead of partner targets. */
   private record Context(Set<String> tenants, List<DashboardProposition> propositions, boolean propositionTarget) {}
 
   private void validate(Selection s) {
     validatePeriod(s);
-    validateCurrency(s.currency());
     if (s.propositionTotal()) throw DashboardAccess.denied();
     if (s.tenantIds() != null && (s.tenantId() != null || s.tenantIds().isEmpty()
         || s.tenantIds().stream().anyMatch(id -> id == null || id.isBlank())))
@@ -45,10 +46,11 @@ public class DashboardServiceImpl implements DashboardQueryService {
     if (s.quarter() < 1 || s.quarter() > 4) throw badRequest("quarter must be between 1 and 4.");
   }
 
-  private static void validateCurrency(String currency) {
-    if (currency == null) throw badRequest("Parameter currency is required.");
-    try { Currency.getInstance(currency); }
-    catch (IllegalArgumentException invalid) { throw badRequest("Parameter currency has an unsupported value."); }
+  /** Figures are always reported in the viewing user's own Tenant currency, whatever the request says. */
+  private Selection inViewerCurrency(Selection s) {
+    String currency = currencyClient.tenantCurrency(access.current().tenant().id());
+    return new Selection(s.tenantId(), s.propositionId(), currency, s.year(), s.period(), s.month(), s.quarter(),
+        s.propositionTotal(), s.tenantIds());
   }
 
   private static RuntimeException badRequest(String message) {
@@ -131,12 +133,14 @@ public class DashboardServiceImpl implements DashboardQueryService {
     var expected = java.util.stream.Stream.concat(a.expectedMetrics().stream(), b.expectedMetrics().stream()).distinct().toList();
     return new DashboardProposition(a.id(), a.name(), a.currency(), rows, expected);
   }
-  @Override public Summary summary(Selection s) {
-    var context = context(s);
+  @Override public Summary summary(Selection request) {
+    var context = context(request);
+    var s = inViewerCurrency(request);
     return aggregation.embedded(s, context.tenants(), context.propositions(), context.propositionTarget());
   }
-  @Override public List<Summary> trends(Selection s) {
-    var context = context(s);
+  @Override public List<Summary> trends(Selection request) {
+    var context = context(request);
+    var s = inViewerCurrency(request);
     List<Summary> result = new ArrayList<>();
     for (int q = 1; q <= (s.period() == DashboardPeriodEnum.YEARLY ? 1 : 4); q++) {
       var period = new Selection(s.tenantId(), s.propositionId(), s.currency(), s.year(), s.period(), null,
@@ -169,15 +173,14 @@ public class DashboardServiceImpl implements DashboardQueryService {
       }
     }
     long t2 = System.nanoTime();
-    Set<String> currencies = new TreeSet<>(); Set<Integer> years = new TreeSet<>();
+    Set<Integer> years = new TreeSet<>();
     years.add(LocalDate.now().getYear());
     for (var p : props.values()) {
-      if (p.currency() != null) currencies.add(p.currency());
       for (var row : p.actualMetrics()) {
-        if (row.currency() != null) currencies.add(row.currency());
         if (row.year() != null) years.add(row.year());
       }
     }
+    var currencies = List.of(currencyClient.tenantCurrency(session.tenant().id()));
     var selectableTenants = tenantAccess.selectableTenants();
     long t3 = System.nanoTime();
     log.info(
@@ -189,7 +192,7 @@ public class DashboardServiceImpl implements DashboardQueryService {
         ms(t2, t3), ms(t0, t3));
     return new Filters(session.tenant().id(), selectableTenants,
         props.values().stream().map(p -> new PropositionOption(p.id(), p.name(), List.copyOf(propTenants.get(p.id())), p.currency(), false)).toList(),
-        List.copyOf(currencies), List.copyOf(years), false, false);
+        currencies, List.copyOf(years), false, false);
   }
   private static long ms(long fromNanos, long toNanos) {
     return (toNanos - fromNanos) / 1_000_000;

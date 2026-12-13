@@ -93,7 +93,7 @@ public class CustomerServiceImpl implements CustomerService, CustomerQueryServic
    *  - invoiceHolder.userId — invoices claimed through the removed receipt flow,
    *    stamped by an already-logged-in Customer, so it's scoped to the tenant they claimed it in.
    *  - invoiceHolder.customerId — the newer auto-link-at-submit flow
-   *    (BatchTransactionService/BatchSalePlanResolver.matchCustomer), stamped with no Customer
+   *    (BatchTransactionService/CustomerIdentity.findOrCreate), stamped with no Customer
    *    actually logged in (userId stays null) and NOT scoped to any one tenant, since the whole
    *    point is one unified Customer identity (the onboarding Tenant) seeing purchases made
    *    through whichever distribution-partner Tenant actually submitted them. Only applies when

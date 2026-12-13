@@ -21,7 +21,7 @@ public class CustomerSettings {
     this.onboardingTenantId = onboardingTenantId;
   }
   public boolean registrationAllowed(String tenant) { return Arrays.stream(registrationTenants.split(",")).map(String::trim).anyMatch(tenant::equals); }
-  /** The fixed tenant distribution-partner-onboarded Customers are created under — see ExternalCustomerServiceImpl. */
+  /** The fixed tenant Customers are created under (the customer portal) — see CustomerIdentity.findOrCreate. */
   public String onboardingTenantId() {
     if (onboardingTenantId == null || onboardingTenantId.isBlank())
       throw unavailable("Configure CUSTOMER_ONBOARDING_TENANT_ID with an already-onboarded Tenant id");

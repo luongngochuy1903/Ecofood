@@ -204,14 +204,17 @@ public class PropositionQueryServiceImpl implements PropositionQueryService {
                 true,
                 parties.linked(actor.tenant(), PartnerTypeEnum.BRAND),
                 parties.directoryPartners(actor.tenant()),
-                policy.defaultCurrency(),
+                currencies.tenantCurrency(new ObjectId(actor.tenant().id())),
                 policy.availableCurrencies());
     }
 
     @Override
     public PropositionCurrencySettingsResponse currencySettings() {
         var actor = access.enterprise();
-        return currencies.settings(new ObjectId(actor.tenant().enterpriseId()));
+        var stored = currencies.settings(new ObjectId(actor.tenant().enterpriseId()));
+        // Currency is not chosen: new Propositions and Plans always take the Tenant's own.
+        return new PropositionCurrencySettingsResponse(stored.revision(), stored.availableCurrencies(),
+                currencies.tenantCurrency(new ObjectId(actor.tenant().id())));
     }
 
     @Override

@@ -60,7 +60,7 @@ class ComplaintNotificationTest {
     when(submissions.findById(anyString())).thenAnswer(invocation -> Optional.ofNullable(db.mongo.findById(invocation.getArgument(0),Submission.class)));
     adapter=new ComplaintNotification(db.mongo,complaints,submissions,directory,access); var recipients=new NotificationRecipients(directory,settings); recipients.setAudiences(List.of(adapter));
     processor=new NotificationProcessor(db.mongo,List.of(adapter.complaintCreatedSource(),adapter.complaintResolvedSource(),adapter.complaintAcceptedSource(),adapter.complaintRespondedSource()),recipients,new NotificationTemplate(),settings,new com.ecofood.app.notification.service.ComplaintEmailRenderer(new com.ecofood.app.notification.service.ComplaintEmailBranding(db.mongo,"https"),directory));
-    sender=mock(NotificationEmailSender.class); delivery=new NotificationDelivery(db.mongo,sender,recipients,settings);
+    sender=mock(NotificationEmailSender.class); delivery=new NotificationDelivery(db.mongo,sender,mock(com.ecofood.app.notification.delivery.CustomerInvitationSender.class),recipients,settings);
     c=new Complaint(); c.setId("complaint"); c.setCustomerId(USER); c.setCustomerTenantId(TENANT); c.setTenantId(TENANT); c.setComplaintType(ComplaintTypeEnum.TENANT);
     c.setQueue(new ComplaintDtos.Queue(TENANT,"TENANT_ADMIN")); c.setSubject("Subject"); c.setDescription("Service was unavailable"); c.setInvoiceId("invoice-123"); c.setStatus(ComplaintStatusEnum.SUBMITTED);
     c.setCreatedAt(Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS));
@@ -176,7 +176,7 @@ class ComplaintNotificationTest {
     assertTrue(settings.deliveryEnabled);
     persist("COMPLAINT_CREATED"); processor.poll();
     var recipients=new NotificationRecipients(directory,settings); recipients.setAudiences(List.of(adapter));
-    new NotificationDelivery(db.mongo,sender,recipients,settings).poll();
+    new NotificationDelivery(db.mongo,sender,mock(com.ecofood.app.notification.delivery.CustomerInvitationSender.class),recipients,settings).poll();
     assertEquals("SENT",db.find(new Query(),Notification.class).get(0).getStatus()); verify(sender).send(any());
   }
 }

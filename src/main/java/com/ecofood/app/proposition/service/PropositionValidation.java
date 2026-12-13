@@ -137,18 +137,19 @@ public class PropositionValidation {
             bean(d);
             metrics(d);
         }
-        if (plan.getRegionIds() == null || plan.getRegionIds().size() != 1)
-            bad("Select exactly one Country of Sale for each Plan");
-        if (!d.regionIds().containsAll(plan.getRegionIds()))
-            bad("Plan regions must be permitted by the Proposition");
         var allowed = eligible.stream().map(PropositionTenantReference::id).toList();
         if (!allowed.containsAll(plan.getTenantIds()))
             bad("Plan tenants must be selected distribution Sub-Tenants");
-        for (var tenant : eligible)
-            if (plan.getTenantIds().contains(tenant.id())
-                    && !plan.getRegionIds().contains(tenant.country()))
-                bad(
-                        "Plan Country of Sale must match every selected Sub-Tenant's onboarding country");
+        // The Plan's countries follow from the Sub-Tenants ticked for it.
+        var countries = eligible.stream()
+                .filter(tenant -> plan.getTenantIds().contains(tenant.id()))
+                .map(PropositionTenantReference::country)
+                .filter(Objects::nonNull)
+                .collect(java.util.stream.Collectors.toSet());
+        if (plan.getRegionIds() == null || !countries.equals(new HashSet<>(plan.getRegionIds())))
+            bad("Plan countries must match the selected Sub-Tenants' onboarding countries");
+        if (!d.regionIds().containsAll(plan.getRegionIds()))
+            bad("Plan regions must be permitted by the Proposition");
         if (approving
                 && (content == null
                         || content.costing() == null

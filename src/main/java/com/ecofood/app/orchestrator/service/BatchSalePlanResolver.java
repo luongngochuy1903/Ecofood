@@ -1,13 +1,13 @@
 package com.ecofood.app.orchestrator.service;
 
 import com.ecofood.app.config.*;
-import com.ecofood.app.customer.security.CustomerIdentity;
 import com.ecofood.app.orchestrator.entity.PlanSaleOrchestrator;
 import com.ecofood.app.orchestrator.repository.PlanSaleOrchestratorRepository;
 import com.ecofood.app.orchestrator.security.PlanSaleAccess;
 import com.ecofood.app.transaction.dto.BatchTransactionDtos;
 import com.ecofood.app.transaction.entity.InvoicePlanLine;
 import com.ecofood.app.transaction.service.InvoiceSnapshotFactory;
+import com.ecofood.core.client.CoreCurrencyClient;
 import com.ecofood.core.client.CoreProductProcessClient;
 import com.ecofood.core.dto.*;
 import java.math.BigDecimal;
@@ -24,17 +24,16 @@ public class BatchSalePlanResolver {
   private final PlanSaleAccess access;
   private final InvoiceSnapshotFactory snapshots;
   private final CoreProductProcessClient productProcesses;
-  private final CustomerIdentity identity;
+  private final CoreCurrencyClient currencies;
 
   public InvoicePlanLine resolve(String tenant, String subject, int index,
       BatchTransactionDtos.Item item, Instant receivedAt) {
     var row = resolveOrchestrator(tenant, item.planId());
     var scope = access.require(tenant, row.getPropositionId(), item.planId());
     access.active(scope);
-    String currency = access.currency(scope);
-    try { if (Currency.getInstance(currency).getDefaultFractionDigits() < 0) throw new IllegalArgumentException(); }
-    catch (RuntimeException invalid) { throw new BadRequestException("Plan currency unavailable"); }
-    BigDecimal unitPrice = resolveUnitPrice(row.getPlanItems(), scope, item);
+    // The sale is recorded in the selling Tenant's currency; the Plan's own prices are converted into it.
+    String currency = currencies.tenantCurrency(tenant);
+    BigDecimal unitPrice = resolveUnitPrice(row.getPlanItems(), scope, item, currency);
     requireAdditionalInfo(row.getAdditionalInfoFields(), item);
     BigDecimal amount = unitPrice.multiply(item.quantity());
     var binding = new SaleOrchestratorConfig(tenant, subject, tenant, item.planId(), row.getPropositionId(),
@@ -82,7 +81,8 @@ public class BatchSalePlanResolver {
    * always supply its own actualPrice, no fallback.
    */
   private BigDecimal resolveUnitPrice(
-      List<SaleConfigurationField> planItems, PlanSaleAccess.Scope scope, BatchTransactionDtos.Item item) {
+      List<SaleConfigurationField> planItems, PlanSaleAccess.Scope scope, BatchTransactionDtos.Item item,
+      String currency) {
     boolean actualPriceRequired = planItems.stream()
         .filter(f -> f.key().equals("actualPrice"))
         .findFirst()
@@ -93,10 +93,15 @@ public class BatchSalePlanResolver {
         throw new BadRequestException("actualPrice is required for Plan: " + item.planId());
       return item.actualPrice();
     }
-    BigDecimal unitPrice = item.actualPrice() != null ? item.actualPrice() : access.sellingPrice(scope);
-    if (unitPrice == null)
+    // A submitted actualPrice is already in the selling Tenant's currency.
+    if (item.actualPrice() != null) return item.actualPrice();
+    BigDecimal planPrice = access.sellingPrice(scope);
+    if (planPrice == null)
       throw new BadRequestException("Plan has no defined selling price; actualPrice is required: " + item.planId());
-    return unitPrice;
+    String planCurrency = access.currency(scope);
+    return currencies.rates().convert(planPrice, planCurrency, currency)
+        .orElseThrow(() -> new BadRequestException(
+            "No exchange rate from " + planCurrency + " to " + currency + " for Plan: " + item.planId()));
   }
 
   /** Each required Additional Info field the owning Orchestrator configured must carry a non-null value. */
@@ -123,28 +128,9 @@ public class BatchSalePlanResolver {
     }
   }
 
-  /**
-   * Best-effort Invoice-to-Customer auto-link: only when the owning
-   * Orchestrator has createCustomer enabled, matches the submitted
-   * invoiceHolder's email against the Customer's own email. No match (or
-   * more than one) returns empty — this never fails the submission, see
-   * CustomerIdentity.matchByEmail.
-   */
-  public Optional<String> matchCustomer(String orchestratorId, Map<String, Object> invoiceHolder) {
-    var row = orchestrators.findById(orchestratorId).orElse(null);
-    if (row == null || !row.isCreateCustomer() || invoiceHolder == null) return Optional.empty();
-    Object raw = invoiceHolder.get("email");
-    if (!(raw instanceof String email) || email.isBlank()) return Optional.empty();
-    var matched = identity.matchByEmail(email);
-    // Only a confirmed match gets synced — no match (or more than one)
-    // bypasses this entirely, same as the auto-link itself.
-    matched.ifPresent(customerId -> identity.syncProfileFromInvoiceHolder(
-        customerId, text(invoiceHolder.get("firstName")), text(invoiceHolder.get("lastName"))));
-    return matched;
-  }
-
-  private static String text(Object value) {
-    return value instanceof String s ? s : null;
+  /** Whether selling through this Orchestrator must link the invoice to a Customer account. */
+  public boolean createsCustomer(String orchestratorId) {
+    return orchestrators.findById(orchestratorId).map(PlanSaleOrchestrator::isCreateCustomer).orElse(false);
   }
 
   /** The Plan's own name now lives on its cloned product process, not on the embedded Plan itself. */
