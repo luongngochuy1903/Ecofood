@@ -7,7 +7,6 @@ import com.ecofood.app.complaint.service.ComplaintServiceImpl;
 import com.ecofood.app.customer.entity.CustomerUser;
 import com.ecofood.app.notification.config.NotificationSettings;
 import com.ecofood.app.notification.entity.Notification;
-import com.ecofood.app.notification.entity.NotificationRule;
 import com.ecofood.app.notification.integration.NotificationAudience;
 import com.ecofood.app.notification.integration.NotificationDirectory;
 import com.ecofood.app.notification.integration.NotificationEventSource;
@@ -123,7 +122,7 @@ public class ComplaintNotification implements NotificationAudience {
           // The audit note of an acceptance starts with internal handler ids; never email those.
           values.put("response", action.note().replaceFirst("^Assignee: [^\\n]*\\n", ""));
         }
-        return new Context(null, true, Map.copyOf(values));
+        return new Context(Map.copyOf(values));
       }
     };
   }
@@ -144,11 +143,8 @@ public class ComplaintNotification implements NotificationAudience {
   }
 
   @Override
-  public List<NotificationRecipients.Recipient> resolve(NotificationRule rule, Submission event) {
+  public List<NotificationRecipients.Recipient> resolve(Submission event) {
     var c = require(event);
-    if (!Objects.equals(rule.getTenantId(), event.tenantId()) || !Objects.equals(rule.getEventType(), event.event())) {
-      return List.of();
-    }
     if (!COMPLAINT_CREATED.equals(event.event())) {
       var u = verifiedReporter(c);
       return u == null ? List.of() : List.of(new NotificationRecipients.Recipient(canonical(u.getEmail()), u.getIdAsString()));

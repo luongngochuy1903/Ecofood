@@ -19,7 +19,7 @@ import org.springframework.web.server.ResponseStatusException;
 class CustomerInvitationTest {
   private final MongoOperations session = mock(MongoOperations.class);
   private final CustomerInvitations invitations =
-      new CustomerInvitations(new NotificationSettings("no-reply@example.org", true, 5, ""));
+      new CustomerInvitations(new NotificationSettings("no-reply@example.org", true, 5));
   private final CoreUserClient users = mock(CoreUserClient.class);
 
   @Test void queuesOneInvitationPerCustomerUnderTheSellingTenant() {

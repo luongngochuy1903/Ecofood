@@ -22,7 +22,7 @@ import org.springframework.data.mongodb.core.query.*;
 class SaleConfirmationHandoffTest {
   private final MongoTemplate mongo=mock(MongoTemplate.class);
   private final NotificationDirectory directory=mock(NotificationDirectory.class);
-  private final NotificationSettings settings=new NotificationSettings("no-reply@example.org",true,5,"");
+  private final NotificationSettings settings=new NotificationSettings("no-reply@example.org",true,5);
   private final SaleConfirmationHandoff handoff=new SaleConfirmationHandoff(mongo,directory,settings);
   private final String userId=new ObjectId().toHexString();
   private InvoiceBatchSubmission batch() { return InvoiceBatchSubmission.create("batch",Instant.now(),"tenant",List.of("i1","i2"),"hash",userId,
@@ -62,7 +62,7 @@ class SaleConfirmationHandoffTest {
     var user=seller();var event=batch();var notice=new Notification();notice.setType(SaleConfirmationHandoff.TYPE);notice.setTenantId("tenant");
     notice.setSubmissionId(event.id());notice.setRecipientUserId(userId);notice.setSendTo(user.getEmail());
     when(directory.sourceBatch(notice)).thenReturn(event);
-    var recipients=new NotificationRecipients(directory,settings);assertTrue(recipients.stillAllowed(notice));
+    var recipients=new NotificationRecipients(directory);assertTrue(recipients.stillAllowed(notice));
     when(directory.user(userId,"tenant")).thenReturn(null);assertFalse(recipients.stillAllowed(notice));
   }
 }

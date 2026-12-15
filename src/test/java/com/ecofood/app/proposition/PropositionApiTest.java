@@ -44,7 +44,7 @@ class PropositionApiTest {
             product = new ObjectId().toHexString(),
             process = new ObjectId().toHexString();
     private static final byte[] KEY = "proposition-api-test-secret-at-least-32-bytes".getBytes();
-    private final Map<ObjectId, Document> data = new HashMap<>(), settings = new HashMap<>();
+    private final Map<ObjectId, Document> data = new HashMap<>();
     private MockMvc mvc;
     private MappingMongoConverter converter;
     private CoreProductQueryClient products;
@@ -63,7 +63,6 @@ class PropositionApiTest {
         converter.setCustomConversions(conversions);
         converter.afterPropertiesSet();
         var repo = mock(PropositionRepository.class);
-        var currencyRepo = mock(PropositionCurrencySettingsRepository.class);
         var tenants = mock(CoreTenantQueryClient.class);
         products = mock(CoreProductQueryClient.class);
         var enterprises = mock(CoreEnterpriseQueryClient.class);
@@ -199,28 +198,9 @@ class PropositionApiTest {
                             data.put(p.getId(), doc);
                             return p;
                         });
-        when(currencyRepo.findByEnterpriseId(any()))
-                .thenAnswer(
-                        i ->
-                                Optional.ofNullable(settings.get(i.getArgument(0)))
-                                        .map(
-                                                d ->
-                                                        converter.read(
-                                                                PropositionCurrencySettings.class,
-                                                                d)));
-        when(currencyRepo.save(any()))
-                .thenAnswer(
-                        i -> {
-                            PropositionCurrencySettings p = i.getArgument(0);
-                            p.setRevision(p.getRevision() == null ? 0 : p.getRevision() + 1);
-                            var doc = new Document();
-                            converter.write(p, doc);
-                            settings.put(p.getEnterpriseId(), doc);
-                            return p;
-                        });
         var access = new PropositionAccess(tenants, new ACLService(), enterprises);
         var parties = new PropositionParties(tenants);
-        var currencies = new PropositionCurrencies(currencyRepo, com.ecofood.app.transaction.CurrencyFixtures.client("USD"));
+        var currencies = new PropositionCurrencies(com.ecofood.app.transaction.CurrencyFixtures.client("USD"));
         var validation =
                 new PropositionValidation(Validation.buildDefaultValidatorFactory().getValidator());
         processes = new FakeProductProcessClient();
@@ -629,12 +609,7 @@ class PropositionApiTest {
     }
 
     @Test
-    void currencyAlwaysFollowsTheTenantNotTheRequestOrTheOldDefaultSetting() throws Exception {
-        mvc.perform(put("/api/v1/propositions/settings")
-                        .header("Authorization", "Bearer " + ownerToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"availableCurrencies\":[\"USD\"],\"defaultCurrency\":\"EUR\"}"))
-                .andExpect(status().isOk());
+    void currencyAlwaysFollowsTheTenantNotTheRequest() throws Exception {
         String explicit = createBody().replace("\"name\":\"Distribution\"",
                 "\"name\":\"Distribution\",\"currency\":\"VND\"");
         mvc.perform(post("/api/v1/propositions").header("Authorization", "Bearer " + ownerToken)
@@ -775,14 +750,7 @@ class PropositionApiTest {
     }
 
     @Test
-    void updateKeepsApprovedProcessPinnedAndCurrencyPolicyIsEnterpriseScoped() throws Exception {
-        mvc.perform(
-                        put("/api/v1/propositions/settings")
-                                .header("Authorization", "Bearer " + ownerToken)
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(
-                                        "{\"availableCurrencies\":[\"USD\",\"VND\",\"KWD\"],\"defaultCurrency\":\"USD\"}"))
-                .andExpect(status().isOk());
+    void updateKeepsApprovedProcessPinnedAndCurrencySettingsAreEnterpriseScoped() throws Exception {
         String id = create(), path = "/api/v1/propositions/" + id;
         // PropositionUpdateRequest has no productId/product-binding field at all —
         // updating a Proposition can never change which Product it points at

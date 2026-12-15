@@ -2,7 +2,6 @@ package com.ecofood.app.notification.service;
 
 import com.ecofood.app.notification.config.NotificationSettings;
 import com.ecofood.app.notification.entity.Notification;
-import com.ecofood.app.notification.entity.NotificationRule;
 import com.ecofood.app.notification.entity.SubmissionNotificationState;
 import com.ecofood.app.notification.integration.NotificationEventSource;
 import com.ecofood.app.submission.entity.Submission;
@@ -28,7 +27,6 @@ public class NotificationProcessor {
   private final MongoTemplate mongo;
   private final List<NotificationEventSource> sources;
   private final NotificationRecipients recipients;
-  private final NotificationTemplate template;
   private final NotificationSettings settings;
   private final ComplaintEmailRenderer complaintEmails;
   @Scheduled(fixedDelayString = "${ecofood.notification.poll-ms:5000}", initialDelayString = "${ecofood.notification.initial-delay-ms:20000}")
@@ -76,43 +74,26 @@ public class NotificationProcessor {
   private DeliveryPlan generatePlan(SubmissionNotificationState work) {
     Submission event = mongo.findOne(Query.query(Criteria.where("_id").is(work.getId()).and(TENANT_ID).is(work.getTenantId())), Submission.class);
     if (event == null) throw new IllegalStateException("EVENT_NOT_FOUND");
-    NotificationEventSource.Context context = sources.stream().filter(s -> s.event().equals(event.event())).findFirst().orElseThrow().resolve(event);
+    var values = sources.stream().filter(s -> s.event().equals(event.event())).findFirst().orElseThrow().resolve(event).values();
     List<Notification> plan = new ArrayList<>();
-    String result = "WORKFLOW_DISABLED";
-    if (context.workflowEnabled()) {
-      var rules = event.event().startsWith("COMPLAINT_") ? List.of(systemComplaintDelivery(event))
-          : mongo.find(Query.query(Criteria.where(TENANT_ID).is(event.tenantId()).and("eventType").is(event.event())
-              .and("enabled").is(true).and("channel").is("EMAIL")).limit(101), NotificationRule.class);
-      if (rules.size() > 100) throw new IllegalStateException("RULE_LIMIT_EXCEEDED");
-      result = rules.isEmpty() ? "NO_RULE" : "NO_VALID_RECIPIENT";
-      for (NotificationRule rule : rules) addRuleDeliveries(event, context, rule, plan);
-      if (!plan.isEmpty()) result = "GENERATED";
-    }
+    addDeliveries(event, values, plan);
     if (!plan.isEmpty() && !NotificationSettings.validEmail(settings.from)) throw new IllegalStateException("SMTP_FROM_NOT_CONFIGURED");
-    return new DeliveryPlan(plan, result);
+    return new DeliveryPlan(plan, plan.isEmpty() ? "NO_VALID_RECIPIENT" : "GENERATED");
   }
-  private void addRuleDeliveries(Submission event, NotificationEventSource.Context context, NotificationRule rule,
-      List<Notification> plan) {
-    var targets = Submission.INVOICE_PAID.equals(event.event())
-        ? recipients.resolve(rule, context.invoice()) : recipients.resolve(rule, context.invoice(), event);
-    if (targets.isEmpty()) return;
-    boolean created = "COMPLAINT_CREATED".equals(event.event());
-    String subject = template.render(created ? "Complaint {complaintId}" : rule.getSubject(), context.values(), true);
-    String body = created ? template.render("Complaint ID: {complaintId}\n"
-        + (context.values().containsKey("invoiceId") ? "Invoice ID: {invoiceId}\n" : "")
-        + "Content: {complaintDescription}", context.values(), false)
-        : template.render(rule.getContent(), context.values(), false);
-    for (var recipient : targets) {
-      var email = ComplaintEmailRenderer.supports(event.event()) ? complaintEmails.render(event, context.values(), recipient) : null;
+  private void addDeliveries(Submission event, Map<String, String> values, List<Notification> plan) {
+    // Part of every delivery id: changing it would send already-queued events a second time.
+    String ruleId = "SYSTEM_" + event.event();
+    for (var recipient : recipients.resolve(event)) {
+      var email = complaintEmails.render(event, values, recipient);
       Notification notification = new Notification();
-      notification.setId(deliveryId(event.id(), rule.getId(), recipient.email()));
+      notification.setId(deliveryId(event.id(), ruleId, recipient.email()));
       notification.setSubmissionId(event.id());
       notification.setTenantId(event.tenantId());
-      notification.setRuleId(rule.getId());
+      notification.setRuleId(ruleId);
       notification.setType(event.event());
-      notification.setRuleRevision(rule.getRevision());
-      notification.setSubject(email == null ? subject : email.subject());
-      notification.setContent(email == null ? body : email.html());
+      notification.setRuleRevision(1);
+      notification.setSubject(email.subject());
+      notification.setContent(email.html());
       notification.setSendFrom(settings.from);
       notification.setSendTo(recipient.email());
       notification.setRecipientUserId(recipient.userId());
@@ -129,16 +110,6 @@ public class NotificationProcessor {
     return mongo.updateFirst(freeze, new Update().set("notification.plan", plan.notifications())
         .set("notification.result", plan.result()), SubmissionNotificationState.class).getModifiedCount() == 1;
   }
-  /** Delivery metadata only: never persisted or loaded from notification rules. */
-  private NotificationRule systemComplaintDelivery(Submission event) {
-    var rule = new NotificationRule();
-    rule.setId("SYSTEM_"+event.event()); rule.setTenantId(event.tenantId());
-    rule.setEventType(event.event()); rule.setRevision(1);
-    // Complaint emails are rendered by ComplaintEmailRenderer; these only need to be valid placeholders.
-    rule.setSubject("Complaint {complaintId}");
-    rule.setContent("Complaint ID: {complaintId}");
-    return rule;
-  }
   private void insertDelivery(Notification notification) {
     try { mongo.insert(notification); }
     catch (DuplicateKeyException duplicate) {
@@ -154,8 +125,8 @@ public class NotificationProcessor {
   private void defer(SubmissionNotificationState work, RuntimeException failure) {
     try {
       boolean exhausted = work.getNotification().getAttempts() >= 10;
-      Set<String> safeCodes = Set.of("INVALID_EVENT_SOURCE", "INVALID_INVOICE_SCOPE", "EVENT_NOT_FOUND", "TEMPLATE_DATA_MISSING",
-          "RULE_LIMIT_EXCEEDED", "RECIPIENT_LIMIT_EXCEEDED", "DELIVERY_LIMIT_EXCEEDED", "DELIVERY_ID_CONFLICT", "SMTP_FROM_NOT_CONFIGURED");
+      Set<String> safeCodes = Set.of("INVALID_EVENT_SOURCE", "EVENT_NOT_FOUND", "TEMPLATE_DATA_MISSING",
+          "DELIVERY_LIMIT_EXCEEDED", "DELIVERY_ID_CONFLICT", "SMTP_FROM_NOT_CONFIGURED");
       String error = safeCodes.contains(String.valueOf(failure.getMessage())) ? failure.getMessage() : "GENERATION_FAILED";
       mongo.updateFirst(owned(work), new Update().set(NOTIFICATION_STATE, exhausted ? "BLOCKED" : "RETRY")
           .set("notification.nextAttemptAt", Instant.now().plusSeconds(60)).set("notification.lastError", error)

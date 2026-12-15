@@ -199,21 +199,19 @@ public class PropositionQueryServiceImpl implements PropositionQueryService {
         if (!actor.enterprise())
             return new PropositionOptionsResponse(
                     false, List.of(), List.of(), "USD", List.of("USD"));
-        var policy = currencies.settings(new ObjectId(actor.tenant().enterpriseId()));
         return new PropositionOptionsResponse(
                 true,
                 parties.linked(actor.tenant(), PartnerTypeEnum.BRAND),
                 parties.directoryPartners(actor.tenant()),
                 currencies.tenantCurrency(new ObjectId(actor.tenant().id())),
-                policy.availableCurrencies());
+                currencies.supportedCurrencies());
     }
 
     @Override
     public PropositionCurrencySettingsResponse currencySettings() {
         var actor = access.enterprise();
-        var stored = currencies.settings(new ObjectId(actor.tenant().enterpriseId()));
         // Currency is not chosen: new Propositions and Plans always take the Tenant's own.
-        return new PropositionCurrencySettingsResponse(stored.revision(), stored.availableCurrencies(),
+        return new PropositionCurrencySettingsResponse(null, currencies.supportedCurrencies(),
                 currencies.tenantCurrency(new ObjectId(actor.tenant().id())));
     }
 

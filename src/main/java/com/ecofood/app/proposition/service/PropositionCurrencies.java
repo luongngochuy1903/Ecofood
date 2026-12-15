@@ -1,20 +1,15 @@
 package com.ecofood.app.proposition.service;
 
-import com.ecofood.app.proposition.entity.PropositionCurrencySettings;
-import com.ecofood.app.proposition.repository.PropositionCurrencySettingsRepository;
 import com.ecofood.core.client.CoreCurrencyClient;
-import com.ecofood.core.dto.*;
 import java.util.*;
 import lombok.RequiredArgsConstructor;
 import org.bson.types.ObjectId;
-import org.springframework.dao.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 @Service
 @RequiredArgsConstructor
 public class PropositionCurrencies {
-    private final PropositionCurrencySettingsRepository repository;
     private final CoreCurrencyClient currencies;
 
     /** The currencies that have a stored exchange rate. */
@@ -26,49 +21,8 @@ public class PropositionCurrencies {
         return currencies.tenantCurrency(tenant.toHexString());
     }
 
-    public String resolvePlan(ObjectId enterprise, String value) {
+    public String resolvePlan(String value) {
         return normalize(value == null || value.isBlank() ? "USD" : value);
-    }
-
-    public PropositionCurrencySettingsResponse settings(ObjectId enterprise) {
-        return repository
-                .findByEnterpriseId(enterprise)
-                .map(
-                        s ->
-                                new PropositionCurrencySettingsResponse(
-                                        s.getRevision(),
-                                        supportedCurrencies(),
-                                        s.getDefaultCurrency()))
-                .orElseGet(
-                        () -> new PropositionCurrencySettingsResponse(null, supportedCurrencies(), "USD"));
-    }
-
-    public PropositionCurrencySettingsResponse update(
-            ObjectId enterprise, PropositionCurrencySettingsRequest r) {
-        var previous = repository.findByEnterpriseId(enterprise);
-        if (!Objects.equals(
-                previous.map(PropositionCurrencySettings::getRevision).orElse(null),
-                r.expectedRevision()))
-            throw PropositionAccess.error(
-                    HttpStatus.CONFLICT, "Currency settings changed; reload before saving");
-        // Retain the legacy API field, but currency settings now set only a default.
-        var codes = supportedCurrencies();
-        var fallback = normalize(r.defaultCurrency());
-        var entity =
-                previous.orElseGet(
-                        () ->
-                                PropositionCurrencySettings.builder()
-                                        .enterpriseId(enterprise)
-                                        .build());
-        entity.setAvailableCurrencies(codes);
-        entity.setDefaultCurrency(fallback);
-        try {
-            repository.save(entity);
-        } catch (OptimisticLockingFailureException | DuplicateKeyException ex) {
-            throw PropositionAccess.error(
-                    HttpStatus.CONFLICT, "Currency settings changed; reload before saving");
-        }
-        return new PropositionCurrencySettingsResponse(entity.getRevision(), codes, fallback);
     }
 
     private String normalize(String value) {

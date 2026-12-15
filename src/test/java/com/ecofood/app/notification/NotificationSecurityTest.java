@@ -12,9 +12,7 @@ import com.ecofood.app.notification.security.NotificationAccess;
 import com.ecofood.app.notification.service.NotificationManagementImpl;
 import com.ecofood.app.notification.service.NotificationProcessor;
 import com.ecofood.app.notification.service.NotificationRecipients;
-import com.ecofood.app.notification.service.NotificationTemplate;
 import com.ecofood.app.userACL.entity.*;
-import com.ecofood.app.userACL.entity.UserCategory;
 import com.ecofood.core.dto.NotificationDtos;
 import com.ecofood.core.security.AuthenticationContext;
 import com.ecofood.core.service.UserAccessService.UserAccessClaims;
@@ -41,15 +39,6 @@ class NotificationSecurityTest {
         assertTrue(scope.read()); assertTrue(scope.retry()); assertEquals(TENANT,scope.tenant());
       }
     }
-  }
-  @Test void customerEmailIsOnlyEligibleAfterInvoiceOwnershipAndRevalidatedOnDelivery() {
-    var directory = mock(NotificationDirectory.class); var user = user(); user.setUserCategory(UserCategory.builder().userCategoryCode("CUSTOMER").build());
-    when(directory.user(USER, TENANT)).thenReturn(user); var resolver = new NotificationRecipients(directory, settings()); var invoice = invoice();
-    assertTrue(resolver.resolve(rule(), invoice).isEmpty());
-    invoice.setInvoiceHolder(new com.ecofood.app.transaction.entity.Invoice.InvoiceHolder(USER, USER));
-    assertEquals(1, resolver.resolve(rule(), invoice).size());
-    var notice = delivery(); notice.setType("INVOICE_CLAIMED"); notice.setRecipientUserId(USER); assertFalse(resolver.stillAllowed(notice));
-    when(directory.sourceInvoice(notice)).thenReturn(invoice); assertTrue(resolver.stillAllowed(notice));
   }
   @Test void ecoAdminAllowedOnlyWithMatchingLiveRoleAndPermissionsInCurrentTenant() {
     var directory = mock(NotificationDirectory.class); var user = user();
@@ -105,45 +94,18 @@ class NotificationSecurityTest {
     var user = user(); assertTrue(NotificationDirectory.belongs(user, TENANT)); assertFalse(NotificationDirectory.belongs(user, OTHER));
     user.setDeleted(true); assertFalse(NotificationDirectory.belongs(user, TENANT));
   }
-  @Test void missingEmailSkippedAndNeverUsesSubmittedBy() {
-    var directory = mock(NotificationDirectory.class); var user = user(); user.setEmail(null); when(directory.user(USER, TENANT)).thenReturn(user);
-    var invoice = invoice(); invoice.setSubmittedBy(USER); assertTrue(new NotificationRecipients(directory, settings()).resolve(rule(), invoice).isEmpty());
-  }
-  @Test void invoiceCustomerOnlyUsesVerifiedTenantCustomerUser() {
-    var directory = mock(NotificationDirectory.class); var resolver = new NotificationRecipients(directory, settings());
-    var rule = rule(); rule.setRecipients(new NotificationDtos.Recipients(List.of(), List.of(), List.of(), true, List.of()));
-    var invoice = invoice(); invoice.setInvoiceHolder(new com.ecofood.app.transaction.entity.Invoice.InvoiceHolder("unverified", null));
-    assertTrue(resolver.resolve(rule, invoice).isEmpty());
-    var user = user(); user.setUserCategory(UserCategory.builder().userCategoryCode("CUSTOMER").build()); when(directory.user(USER, TENANT)).thenReturn(user);
-    invoice.setInvoiceHolder(new com.ecofood.app.transaction.entity.Invoice.InvoiceHolder(null, USER));
-    assertEquals("customer@example.org", resolver.resolve(rule, invoice).get(0).email());
-  }
-  @Test void tenantRoleRecipientsResolveLiveAndDuplicateEmailIsMerged() {
-    var directory = mock(NotificationDirectory.class); var user = user(); when(directory.user(USER, TENANT)).thenReturn(user); when(directory.users(TENANT)).thenReturn(List.of(user));
-    when(directory.claims(user, TENANT)).thenReturn(new UserAccessClaims(List.of("TENANT_ADMIN"), List.of(), List.of()));
-    var rule = rule(); rule.setRecipients(new NotificationDtos.Recipients(List.of(USER), List.of("TENANT_ADMIN"), List.of(), false, List.of()));
-    assertEquals(1, new NotificationRecipients(directory, settings()).resolve(rule, invoice()).size());
-  }
-  @Test void templateRemovesHeaderNewlinesAndRefusesMissingValues() {
-    var template = new NotificationTemplate();
-    assertEquals("Invoice a  Bcc:other", template.render("Invoice {invoiceNumber}", Map.of("invoiceNumber", "a\r\nBcc:other"), true));
-    Map<String, String> values = Map.of();
-    assertThrows(IllegalStateException.class, () -> template.render("Amount {totalAmount}", values, false));
-  }
   @Test void notificationIdIncludesRuleAndCanonicalRecipient() {
     assertNotEquals(NotificationProcessor.deliveryId("event", "rule", "a@x.com"), NotificationProcessor.deliveryId("event", "rule2", "a@x.com"));
     assertEquals(NotificationProcessor.deliveryId("event", "rule", "a@x.com"), NotificationProcessor.deliveryId("event", "rule", "a@x.com"));
   }
-  @Test void retiredInvoicePaidSourceIsNotRegisteredAndQueuedEmailsAreNeverSent() {
-    assertFalse(com.ecofood.app.notification.integration.InvoiceNotificationSource.class.isAnnotationPresent(org.springframework.stereotype.Component.class));
+  @Test void queuedEmailsOfAnUnknownTypeAreNeverSent() {
     var directory=mock(NotificationDirectory.class);
-    assertFalse(new NotificationRecipients(directory,settings()).stillAllowed(delivery()));
+    assertFalse(new NotificationRecipients(directory).stillAllowed(delivery()));
     verifyNoInteractions(directory);
   }
   @Test void emailValidationRejectsInjectedHeaderAndLists() {
     assertFalse(NotificationSettings.validEmail("one@example.org\r\nBcc:two@example.org"));
     assertFalse(NotificationSettings.validEmail("one@example.org,two@example.org"));
-    assertTrue(settings().approved(OTHER).isEmpty());
   }
   @Test void apiQueriesAreTenantScopedAndManualRetryCannotRetrySent() {
     var mongo = mock(MongoTemplate.class); var access = mock(NotificationAccess.class);

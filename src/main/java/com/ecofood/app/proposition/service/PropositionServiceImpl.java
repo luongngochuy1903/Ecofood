@@ -205,7 +205,7 @@ public class PropositionServiceImpl implements PropositionService {
         parties.validate(p);
         var content = productProcesses.get(plan.getIdAsString());
         validation.plan(p, plan, parties.eligible(p), true, content);
-        currencies.resolvePlan(p.getEnterpriseId(), planCurrency(p, content));
+        currencies.resolvePlan(planCurrency(p, content));
         plan.setStatus(PlanStatusEnum.APPROVED);
         plan.setApprovedAt(Instant.now());
         plan.setApprovedBy(AuthenticationContext.getUserId().toHexString());
@@ -233,14 +233,6 @@ public class PropositionServiceImpl implements PropositionService {
         change(p, plan, "REJECT_PLAN", null);
         save(p);
         return mapper.response(p, actor);
-    }
-
-    @Override
-    public PropositionCurrencySettingsResponse updateCurrencySettings(
-            PropositionCurrencySettingsRequest r) {
-        var actor = access.enterprise();
-        validation.bean(r);
-        return currencies.update(validation.id(actor.tenant().enterpriseId()), r);
     }
 
     @Override
@@ -448,7 +440,7 @@ public class PropositionServiceImpl implements PropositionService {
         parties.validate(p);
         var content = productProcesses.get(plan.getIdAsString());
         validation.plan(p, plan, parties.eligible(p), true, content);
-        currencies.resolvePlan(p.getEnterpriseId(), planCurrency(p, content));
+        currencies.resolvePlan(planCurrency(p, content));
         plan.setStatus(PlanStatusEnum.PENDING_REVIEW);
         stamp(plan);
         change(p, plan, "SUBMIT_PLAN", null);
