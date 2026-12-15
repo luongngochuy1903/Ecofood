@@ -25,6 +25,16 @@ public class ProductQueryServiceImpl implements ProductQueryService {
     List<ProductEntity> candidates = actor.platform()
       ? products.findAll()
       : products.findByEnterpriseIdIn(actor.enterpriseScope().stream().map(ObjectId::new).toList());
+    return page(candidates,search,type,status,pageable);
+  }
+  /**
+   * Only Products of the caller's own Enterprise, without those of the REGIONAL_ENTERPRISE children that
+   * {@link #list} also shows. These are the only ones a Proposition may use (see PropositionServiceImpl.create).
+   */
+  public Page<ProductResponse> listOwn(String search,ProductTypeEnum type,ProductStatusEnum status,Pageable pageable) {
+    return page(products.findByEnterpriseId(authorization.requireEnterprise()),search,type,status,pageable);
+  }
+  private Page<ProductResponse> page(List<ProductEntity> candidates,String search,ProductTypeEnum type,ProductStatusEnum status,Pageable pageable) {
     List<ProductResponse> filtered = candidates.stream()
       .filter(p -> !Boolean.TRUE.equals(p.getDeleted()))
       .filter(p -> type == null || p.getType()==type)

@@ -4,7 +4,7 @@ import com.ecofood.app.config.Audited;
 import com.ecofood.core.enums.AuditAction;
 import com.ecofood.core.dto.*;
 import com.ecofood.core.enums.*;
-import com.ecofood.core.service.ProductQueryService;
+import com.ecofood.app.product.service.ProductQueryServiceImpl;
 import com.ecofood.core.service.ProductService;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -17,12 +17,14 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1/products")
 public class ProductController {
   private final ProductService productService;
-  private final ProductQueryService productQueryService;
+  private final ProductQueryServiceImpl productQueryService;
   @GetMapping
   public Page<ProductResponse> list(@RequestParam(required=false) String search,
       @RequestParam(required=false) ProductTypeEnum type,
-      @RequestParam(required=false) ProductStatusEnum status,Pageable pageable) {
-    return productQueryService.list(search,type,status,pageable);
+      @RequestParam(required=false) ProductStatusEnum status,
+      @RequestParam(defaultValue="false") boolean ownOnly,Pageable pageable) {
+    return ownOnly ? productQueryService.listOwn(search,type,status,pageable)
+        : productQueryService.list(search,type,status,pageable);
   }
   @GetMapping("/{id}") public ProductResponse detail(@PathVariable String id) {
     return productQueryService.getById(id);
