@@ -54,6 +54,21 @@ class ProductQueryServiceImplTest {
     assertThat(service.list(null, null, null, Pageable.unpaged()).getContent()).hasSize(3);
   }
 
+  @Test void listOwnExcludesProductsOfRegionalEnterprises() {
+    ProductEntity own = product("Own milk", ProductStatusEnum.APPROVED);
+    ProductEntity regional = product("Regional milk", ProductStatusEnum.APPROVED);
+    ObjectId region = new ObjectId();
+    regional.setEnterpriseId(region);
+    when(auth.requireEnterprise()).thenReturn(owner);
+    when(auth.currentRead()).thenReturn(
+        new ProductAuthorization.ReadActor(Set.of(owner.toHexString(), region.toHexString()), false));
+    when(products.findByEnterpriseId(owner)).thenReturn(List.of(own));
+    when(products.findByEnterpriseIdIn(any())).thenReturn(List.of(own, regional));
+    assertThat(service.list(null, null, null, Pageable.unpaged()).getContent()).hasSize(2);
+    assertThat(service.listOwn(null, null, null, Pageable.unpaged()).getContent())
+        .singleElement().satisfies(p -> assertThat(p.id()).isEqualTo(own.getIdAsString()));
+  }
+
   @Test void approvedHistoricalVersionRemainsAvailableWhenLatestIsDraft() {
     when(auth.currentRead()).thenReturn(new ProductAuthorization.ReadActor(Set.of(owner.toHexString()), false));
     when(auth.canRead(any(), eq(owner))).thenReturn(true);
