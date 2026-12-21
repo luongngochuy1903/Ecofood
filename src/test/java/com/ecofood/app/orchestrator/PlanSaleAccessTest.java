@@ -74,8 +74,7 @@ class PlanSaleAccessTest {
     assertFalse(access.canUseEnterpriseConfiguration(TENANT, PROP, OTHER_PLAN, OTHER_PLAN));
 
     plan.setTenantIds(List.of());
-    assertTrue(access.canUseEnterpriseConfiguration(TENANT, PROP, PLAN, OTHER_PLAN));
-    assertSame(plan, access.require(TENANT, PROP, PLAN).plan());
+    assertFalse(access.canUseEnterpriseConfiguration(TENANT, PROP, PLAN, OTHER_PLAN));
     plan.setTenantIds(List.of(TENANT));
     plan.setDeleted(true);
     assertFalse(access.canUseEnterpriseConfiguration(TENANT, PROP, PLAN, OTHER_PLAN));
@@ -144,9 +143,11 @@ class PlanSaleAccessTest {
   }
 
   @Test
-  void requireSucceedsForADistributionPartnerEvenWhenThePlanDoesNotListItDirectly() {
+  void requireRejectsADistributionPartnerThatThePlanDoesNotList() {
     plan.setTenantIds(List.of("someone-else"));
-    assertSame(plan, access.require(TENANT, PROP, PLAN).plan());
+    assertThrows(ResponseStatusException.class, () -> access.require(TENANT, PROP, PLAN));
+    plan.setTenantIds(null);
+    assertThrows(ResponseStatusException.class, () -> access.require(TENANT, PROP, PLAN));
   }
 
   @Test
