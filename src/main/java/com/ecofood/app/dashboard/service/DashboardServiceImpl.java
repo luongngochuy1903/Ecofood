@@ -26,8 +26,10 @@ public class DashboardServiceImpl implements DashboardQueryService {
   private final DashboardData data;
   private final DashboardAggregation aggregation;
   private final CoreCurrencyClient currencyClient;
+  private final DashboardInsights insights;
   /** propositionTarget: compare against the Proposition-level expected values instead of partner targets. */
-  private record Context(Set<String> tenants, List<DashboardProposition> propositions, boolean propositionTarget) {}
+  private record Context(Set<String> tenants, List<DashboardProposition> propositions, boolean propositionTarget,
+                         Map<String, Set<String>> tenantPropositions) {}
 
   private void validate(Selection s) {
     validatePeriod(s);
@@ -83,6 +85,7 @@ public class DashboardServiceImpl implements DashboardQueryService {
     // Authorize every selected Tenant before reading any Proposition data.
     Map<String, DashboardProposition> propositions = new LinkedHashMap<>();
     Set<String> tenants = new LinkedHashSet<>();
+    Map<String, Set<String>> tenantPropositions = new LinkedHashMap<>();
     int dataPropositionsCalls = 0;
     long dataPropositionsNanos = 0;
     for (var actor : actors.values()) {
@@ -92,7 +95,9 @@ public class DashboardServiceImpl implements DashboardQueryService {
       var actorPropositions = data.propositions(actor);
       dataPropositionsNanos += System.nanoTime() - callStart; dataPropositionsCalls++;
       for (var p : actorPropositions) {
-        if (s.propositionId() == null || s.propositionId().equals(p.id())) propositions.merge(p.id(), p, DashboardServiceImpl::merge);
+        if (s.propositionId() != null && !s.propositionId().equals(p.id())) continue;
+        propositions.merge(p.id(), p, DashboardServiceImpl::merge);
+        tenantPropositions.computeIfAbsent(actor.tenant().id(), id -> new LinkedHashSet<>()).add(p.id());
       }
     }
     long t2 = System.nanoTime();
@@ -102,7 +107,7 @@ public class DashboardServiceImpl implements DashboardQueryService {
         scopedTenantsNanos / 1_000_000, scopedTenantsCalls, s.tenantIds() == null ? 1 : s.tenantIds().size(),
         dataPropositionsNanos / 1_000_000, dataPropositionsCalls, propositions.size(),
         ms(t0, t2));
-    return new Context(Set.copyOf(tenants), List.copyOf(propositions.values()), propositionTarget);
+    return new Context(Set.copyOf(tenants), List.copyOf(propositions.values()), propositionTarget, tenantPropositions);
   }
   /**
    * Enterprise / Regional Enterprise (and the platform) are measured against the Proposition-level
@@ -150,6 +155,12 @@ public class DashboardServiceImpl implements DashboardQueryService {
     return result;
   }
   @Override public Comparison comparison(Selection s) { return new Comparison(summary(s), List.of(), List.of()); }
+  @Override public Insights insights(Selection request) {
+    var context = context(request);
+    var names = new HashMap<String, String>();
+    access.tenantOptions(BUSINESS).forEach(a -> names.put(a.tenant().id(), a.tenant().name()));
+    return insights.build(inViewerCurrency(request), context.tenantPropositions(), names);
+  }
   @Override public Filters filters() {
     long t0 = System.nanoTime();
     var session = access.current();

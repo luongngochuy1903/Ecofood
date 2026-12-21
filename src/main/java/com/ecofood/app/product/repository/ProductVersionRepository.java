@@ -10,4 +10,5 @@ public interface ProductVersionRepository extends MongoRepository<ProductVersion
   Optional<ProductVersionEntity> findByProductIdAndVersion(ObjectId productId, int version);
   List<ProductVersionEntity> findByProductIdOrderByVersionDesc(ObjectId productId);
   List<ProductVersionEntity> findByProductIdInAndVersion(Collection<ObjectId> productIds, int version);
+  List<ProductVersionEntity> findByProductIdIn(Collection<ObjectId> productIds);
 }

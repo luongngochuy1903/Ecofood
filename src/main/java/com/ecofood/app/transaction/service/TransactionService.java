@@ -32,6 +32,39 @@ public class TransactionService implements com.ecofood.core.service.DashboardInv
     var result = ids == null ? invoices.findByTenantId(tenant, paging) : invoices.findByTenantIdAndIdIn(tenant, ids, paging);
     return dashboardPage(result);
   }
+  @Override
+  public java.util.List<com.ecofood.core.dto.DashboardSale> sales(java.util.Set<String> tenants, java.time.Instant from, java.time.Instant to) {
+    return dashboardInvoices.findAccepted(tenants, from, to).stream().map(this::sale).toList();
+  }
+  private com.ecofood.core.dto.DashboardSale sale(Invoice invoice) {
+    var lines = new java.util.ArrayList<com.ecofood.core.dto.DashboardSale.Line>();
+    if (invoice.getPlanLines() != null && !invoice.getPlanLines().isEmpty())
+      invoice.getPlanLines().forEach(line -> lines.add(saleLine(line.snapshot(), line.planName(), line.quantity(), line.amount())));
+    else if (invoice.getSnapshot() != null) lines.add(saleLine(invoice.getSnapshot(), null, 1, invoice.getTotalAmount()));
+    return new com.ecofood.core.dto.DashboardSale(invoice.getId(), invoice.getTenantId(), invoice.getReceivedAt(),
+        invoice.getCurrency(), lines);
+  }
+  /** Same cost and platform-fee formula as the Proposition actual figures. */
+  private com.ecofood.core.dto.DashboardSale.Line saleLine(com.ecofood.app.transaction.entity.InvoiceSnapshot snapshot,
+      String name, long quantity, java.math.BigDecimal amount) {
+    var cost = snapshot == null ? null : snapshot.costing();
+    var count = java.math.BigDecimal.valueOf(quantity);
+    var revenue = zero(amount);
+    var rate = snapshot == null || snapshot.profitShare() == null ? java.math.BigDecimal.ZERO
+        : zero(snapshot.profitShare().platformProfitShare());
+    return new com.ecofood.core.dto.DashboardSale.Line(snapshot == null ? null : snapshot.propositionId(),
+        snapshot == null ? null : snapshot.productId(), name, quantity, revenue,
+        zero(cost == null ? null : cost.ingredientCost()).multiply(count),
+        zero(cost == null ? null : cost.packagingCost()).multiply(count),
+        zero(cost == null ? null : cost.laborCost()).multiply(count),
+        zero(cost == null ? null : cost.operationCost()).multiply(count),
+        zero(cost == null ? null : cost.marketingFee()).multiply(count),
+        revenue.multiply(rate).divide(java.math.BigDecimal.valueOf(100), 8, java.math.RoundingMode.HALF_UP),
+        cost != null);
+  }
+  private static java.math.BigDecimal zero(java.math.BigDecimal value) {
+    return value == null ? java.math.BigDecimal.ZERO : value;
+  }
   private Page<com.ecofood.core.dto.DashboardInvoice> dashboardPage(Page<Invoice> page) {
     var ids = new java.util.LinkedHashSet<String>();
     page.forEach(invoice -> ids.addAll(propositionIds(invoice)));

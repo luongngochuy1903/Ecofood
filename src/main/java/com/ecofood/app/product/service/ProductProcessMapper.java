@@ -12,6 +12,7 @@ public class ProductProcessMapper {
   private final CoreEnterpriseQueryClient enterpriseQueryClient;
   private final CoreUserQueryClient userQueryClient;
   private final com.ecofood.app.file.service.FileStorageService fileStorageService;
+  String imageUrl(String fileIdOrUrl) {return fileStorageService.resolveUrl(fileIdOrUrl);}
   ProductResponse toResponse(ProductEntity product,ProductProcessEntity v) {return toResponse(product,v,List.of(v));}
   ProductResponse toResponse(ProductEntity product,ProductProcessEntity v,List<ProductProcessEntity> processes) {
     prepare(v);
