@@ -22,7 +22,7 @@ import org.springframework.data.mongodb.core.query.*;
 class SaleConfirmationHandoffTest {
   private final MongoTemplate mongo=mock(MongoTemplate.class);
   private final NotificationDirectory directory=mock(NotificationDirectory.class);
-  private final NotificationSettings settings=new NotificationSettings("no-reply@example.org",true,5,"");
+  private final NotificationSettings settings=new NotificationSettings("no-reply@example.org",true,5);
   private final SaleConfirmationHandoff handoff=new SaleConfirmationHandoff(mongo,directory,settings);
   private final String userId=new ObjectId().toHexString();
   private InvoiceBatchSubmission batch() { return InvoiceBatchSubmission.create("batch",Instant.now(),"tenant",List.of("i1","i2"),"hash",userId,
@@ -35,7 +35,7 @@ class SaleConfirmationHandoffTest {
   @Test void oneBatchQueuesOneEmailForVerifiedDirectorySellerNotAnEmailFromPayload() {
     seller(); handoff.deliver(batch());var captor=ArgumentCaptor.forClass(Notification.class); verify(mongo).insert(captor.capture());
     var notice=captor.getValue();assertEquals("seller@example.org",notice.getSendTo());assertEquals("batch",notice.getSubmissionId());
-    assertTrue(notice.getContent().contains("2 hóa đơn"));assertEquals("PENDING",notice.getStatus());
+    assertTrue(notice.getContent().contains("Accepted invoices: 2"));assertEquals("PENDING",notice.getStatus());
     verify(mongo).updateFirst(any(Query.class),argThat((Update u)->Boolean.FALSE.equals(u.getUpdateObject().get("$set",org.bson.Document.class).get("sellerConfirmation.pending"))),eq(InvoiceBatchSubmission.class));
   }
   @Test void missingSellerOrCustomerIdentityCannotReceiveSellingConfirmation() {
@@ -62,7 +62,7 @@ class SaleConfirmationHandoffTest {
     var user=seller();var event=batch();var notice=new Notification();notice.setType(SaleConfirmationHandoff.TYPE);notice.setTenantId("tenant");
     notice.setSubmissionId(event.id());notice.setRecipientUserId(userId);notice.setSendTo(user.getEmail());
     when(directory.sourceBatch(notice)).thenReturn(event);
-    var recipients=new NotificationRecipients(directory,settings);assertTrue(recipients.stillAllowed(notice));
+    var recipients=new NotificationRecipients(directory);assertTrue(recipients.stillAllowed(notice));
     when(directory.user(userId,"tenant")).thenReturn(null);assertFalse(recipients.stillAllowed(notice));
   }
 }

@@ -11,6 +11,8 @@ import com.ecofood.app.metrics.service.MongoMetricsTransactions;
 import com.ecofood.app.orchestrator.service.BatchSalePlanResolver;
 import com.ecofood.app.notification.service.SaleConfirmationHandoff;
 import com.ecofood.app.config.*;
+import com.ecofood.core.client.CoreCustomerIdentityClient;
+import com.ecofood.core.dto.CustomerIdentityDtos.Buyer;
 import com.ecofood.app.proposition.service.PropositionSalesMetrics;
 import jakarta.validation.Validation;
 import java.math.BigDecimal;
@@ -31,8 +33,9 @@ class BatchTransactionServiceTest {
   private final BatchSalePlanResolver plans=mock(BatchSalePlanResolver.class);
   private final SaleConfirmationHandoff confirmations=mock(SaleConfirmationHandoff.class);
   private final PropositionSalesMetrics metrics=mock(PropositionSalesMetrics.class);
+  private final CoreCustomerIdentityClient customers=mock(CoreCustomerIdentityClient.class);
   private final jakarta.validation.ValidatorFactory validation=Validation.buildDefaultValidatorFactory();
-  private final BatchTransactionService service=new BatchTransactionService(transactions,plans,confirmations,metrics,validation.getValidator());
+  private final BatchTransactionService service=new BatchTransactionService(transactions,plans,confirmations,metrics,validation.getValidator(),customers);
   private final Map<String,Invoice> invoices=new HashMap<>();
   private final Map<String,InvoiceBatchSubmission> events=new HashMap<>();
   private boolean failEvent;
@@ -124,16 +127,35 @@ class BatchTransactionServiceTest {
     assertEquals("ACCEPTED",response.transaction().invoices().get(0).result());
     verify(plans).requireInvoiceHolder("orch", Map.of("email","a@b.com"));
   }
-  @Test void acceptedInvoiceIsLinkedToTheMatchedCustomerWhenOneIsFound() {
-    when(plans.matchCustomer("orch", Map.of("email", "a@b.com"))).thenReturn(Optional.of("customer-1"));
-    service.submit("tenant","seller",request(new Receipt(Map.of("email","a@b.com"),List.of(item("A",1)))));
+  private Receipt sale(Map<String,Object> holder){return new Receipt(holder,List.of(item("A",1)));}
+  @Test void invoiceIsLinkedToTheCustomerOfItsEmailBeforeItIsSaved() {
+    when(plans.createsCustomer("orch")).thenReturn(true);
+    when(customers.findOrCreate(ops,new Buyer("tenant","a@b.com","Jane",null))).thenReturn("customer-1");
+    service.submit("tenant","seller",request(sale(Map.of("email"," a@b.com ","firstName","Jane"))));
     var invoice = invoices.values().iterator().next();
     assertEquals("customer-1", invoice.getInvoiceHolder().customerId());
     assertNull(invoice.getInvoiceHolder().userId());
   }
-  @Test void acceptedInvoiceStaysUnlinkedWhenNoCustomerMatches() {
-    service.submit("tenant","seller",request(new Receipt(Map.of("email","a@b.com"),List.of(item("A",1)))));
+  @Test void noCustomerIsTouchedWhenTheOrchestratorDoesNotCreateCustomers() {
+    service.submit("tenant","seller",request(sale(Map.of("email","a@b.com"))));
     assertNull(invoices.values().iterator().next().getInvoiceHolder());
+    verifyNoInteractions(customers);
+  }
+  @Test void customerFailureRejectsOnlyThatInvoice() {
+    when(plans.createsCustomer("orch")).thenReturn(true);
+    when(customers.findOrCreate(ops,new Buyer("tenant","bad@b.com",null,null))).thenThrow(new org.springframework.web.server.ResponseStatusException(
+        org.springframework.http.HttpStatus.CONFLICT,"Email already belongs to another account"));
+    when(customers.findOrCreate(ops,new Buyer("tenant","a@b.com",null,null))).thenReturn("customer-1");
+    var results=service.submit("tenant","seller",request(sale(Map.of("email","bad@b.com")),sale(Map.of("email","a@b.com"))))
+        .transaction().invoices();
+    assertEquals("INVOICE_409",results.get(0).error().code());
+    assertEquals("ACCEPTED",results.get(1).result());assertEquals(1,invoices.size());
+  }
+  @Test void missingEmailOrInvalidPlanNeverReachesCustomerCreation() {
+    when(plans.createsCustomer("orch")).thenReturn(true);
+    var response=service.submit("tenant","seller",request(sale(Map.of()),sale(Map.of("email","not-an-email"))));
+    assertTrue(response.transaction().invoices().stream().allMatch(r->r.result().equals("REJECTED")));
+    verifyNoInteractions(customers);
   }
   @Test void acceptedInvoicePersistsTheReceiptsInvoiceHolderAsOrchestratorPayload() {
     service.submit("tenant","seller",request(new Receipt(Map.of("email","a@b.com"),List.of(item("A",1)))));

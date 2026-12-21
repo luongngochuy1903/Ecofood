@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.ecofood.app.complaint.entity.Complaint;
 import com.ecofood.app.customer.entity.CustomerUser;
 import com.ecofood.app.notification.entity.Notification;
-import com.ecofood.app.notification.entity.NotificationRule;
 import com.ecofood.app.notification.entity.SubmissionNotificationState;
 import com.ecofood.app.orchestrator.entity.PlanSaleOrchestrator;
 import com.ecofood.app.proposition.service.PropositionMongoConfiguration;
@@ -31,7 +30,6 @@ class ModuleRefactorCompatibilityTest {
         Arguments.of(new Complaint(), "com.ecofood.app.complaint.Complaint"),
         Arguments.of(new CustomerUser(), "com.ecofood.app.customer.CustomerUser"),
         Arguments.of(new Notification(), "com.ecofood.app.notification.Notification"),
-        Arguments.of(new NotificationRule(), "com.ecofood.app.notification.NotificationRule"),
         Arguments.of(new SubmissionNotificationState(), "com.ecofood.app.notification.SubmissionNotificationState"),
         Arguments.of(new PlanSaleOrchestrator(), "com.ecofood.app.orchestrator.PlanSaleOrchestrator"));
   }
@@ -41,7 +39,7 @@ class ModuleRefactorCompatibilityTest {
     var context = new MongoMappingContext();
     context.setSimpleTypeHolder(conversions.getSimpleTypeHolder());
     context.setInitialEntitySet(Set.of(Complaint.class, Invoice.class,
-        CustomerUser.class, Notification.class, NotificationRule.class,
+        CustomerUser.class, Notification.class, 
         SubmissionNotificationState.class, PlanSaleOrchestrator.class));
     context.afterPropertiesSet();
     var converter = new MappingMongoConverter(NoOpDbRefResolver.INSTANCE, context);

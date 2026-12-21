@@ -26,6 +26,7 @@ public class NotificationDelivery {
   private static final String LEASE_TOKEN = "leaseToken";
   private final MongoTemplate mongo;
   private final NotificationEmailSender sender;
+  private final CustomerInvitationSender invitations;
   private final NotificationRecipients recipients;
   private final NotificationSettings settings;
   @Scheduled(fixedDelayString = "${ecofood.notification.delivery-poll-ms:5000}", initialDelayString = "${ecofood.notification.initial-delay-ms:20000}")
@@ -60,9 +61,12 @@ public class NotificationDelivery {
     if (!mongo.exists(owned(work), Notification.class)) return;
     log.info("Delivering notification id={} type={}", work.getId(), work.getType());
     try {
-      if (!NotificationSettings.validEmail(work.getSendFrom()) || !NotificationSettings.validEmail(work.getSendTo())) throw new DeliveryFailure("EMAIL_INVALID", false, false);
+      boolean invitation = NotificationRecipients.CUSTOMER_INVITATION.equals(work.getType());
+      // Keycloak sends invitations from its own sender address.
+      if ((!invitation && !NotificationSettings.validEmail(work.getSendFrom())) || !NotificationSettings.validEmail(work.getSendTo())) throw new DeliveryFailure("EMAIL_INVALID", false, false);
       if (!recipients.stillAllowed(work)) throw new DeliveryFailure("RECIPIENT_SCOPE_REVOKED", false, false);
-      sender.send(work);
+      if (invitation) invitations.send(work);
+      else sender.send(work);
     } catch (DeliveryFailure failure) {
       log.warn("Notification not sent id={} type={} code={}", work.getId(), work.getType(), failure.code);
       boolean retry = failure.retryable && !failure.uncertain && work.getRetryCount() < settings.maxAttempts;

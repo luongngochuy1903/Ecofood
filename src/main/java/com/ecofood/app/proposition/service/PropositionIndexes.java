@@ -21,7 +21,5 @@ public class PropositionIndexes implements InitializingBean {
         index.ensureIndex(new Index().on("definition.distributionPartnerIds", Sort.Direction.ASC));
         index.ensureIndex(new Index().on("definition.brandId", Sort.Direction.ASC));
         index.ensureIndex(new Index().on("plans.tenantIds", Sort.Direction.ASC));
-        mongo.indexOps(PropositionCurrencySettings.class)
-                .ensureIndex(new Index().on("enterpriseId", Sort.Direction.ASC).unique());
     }
 }

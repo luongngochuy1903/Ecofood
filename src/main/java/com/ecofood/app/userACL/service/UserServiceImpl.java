@@ -45,6 +45,11 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.bson.types.ObjectId;
+import com.ecofood.app.customer.entity.CustomerUser;
+import com.ecofood.core.dto.CustomerIdentityDtos;
+import org.springframework.data.mongodb.core.MongoOperations;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import org.keycloak.admin.client.resource.RealmResource;
 import org.keycloak.representations.idm.UserRepresentation;
 import org.springframework.data.domain.Page;
@@ -214,6 +219,75 @@ public class UserServiceImpl implements UserService {
         .userCategoryCode(userCategory.getCode())
         .tenantAssignments(assignmentResponses)
         .build();
+  }
+
+  /** Same building blocks as createUser, written into the sale's transaction; the Keycloak account comes later. */
+  @Override
+  public void createCustomer(MongoOperations session, CustomerIdentityDtos.NewCustomer request) {
+    TenantResponse tenant = tenantQueryClient.getById(request.tenantId());
+    Role role = customerRole();
+
+    CustomerUser user = new CustomerUser();
+    user.setId(new ObjectId(request.id()));
+    user.setUsername(request.email());
+    user.setEmail(request.email());
+    user.setFirstName(request.firstName());
+    user.setLastName(request.lastName());
+    user.setUserCategory(UserCategory.builder()
+        .userCategoryCode(UserCategoryEnum.CUSTOMER.getCode())
+        .userCategoryDescription(UserCategoryEnum.CUSTOMER.getDescription())
+        .build());
+    user.setCustomerProfileRevision(0L);
+    List<PartyToPartyRelationship> relations = new ArrayList<>();
+    relations.add(buildRelation(tenant, RelationshipTypeEnum.TENANT));
+    if (tenant.getEnterpriseId() != null) {
+      relations.add(buildEnterpriseRelation(enterpriseQueryClient.getById(tenant.getEnterpriseId())));
+    }
+    user.setPartyRelationships(relations);
+
+    session.insert(user);
+    session.insert(UserRole.builder()
+        .userId(user.getId())
+        .tenantId(new ObjectId(tenant.getId()))
+        .roles(new ArrayList<>(List.of(embeddedRole(role))))
+        .build());
+  }
+
+  @Override
+  public void provisionCustomerLogin(String customerId) {
+    UserEntity user =
+        userRepository
+            .findById(new ObjectId(customerId))
+            .orElseThrow(() -> new IllegalArgumentException("User not found: " + customerId));
+    String tenantId =
+        user.getPartyRelationships().stream()
+            .filter(relation -> RelationshipTypeEnum.TENANT.getCode().equals(relation.getRelationshipTypeCode()))
+            .findFirst()
+            .orElseThrow(() -> new IllegalStateException("Customer has no Tenant: " + customerId))
+            .getToPartyId()
+            .toHexString();
+    RealmResource realmResource = tenantKeycloakService.realm(tenantQueryClient.getById(tenantId).getRealm());
+    if (user.getExternalLoginId() == null) {
+      user.setExternalLoginId(customerLoginId(realmResource, user, tenantId));
+      userRepository.save(user);
+    }
+    // Unlike createUser, a failed email is not swallowed: the invitation queue retries it.
+    userKeycloakService.sendVerifyEmail(realmResource, user.getExternalLoginId());
+  }
+
+  /** Links an existing account only when this system made it for the Customer or its email is already verified. */
+  private String customerLoginId(RealmResource realmResource, UserEntity user, String tenantId) {
+    List<UserRepresentation> existing = realmResource.users().searchByEmail(user.getEmail(), true);
+    if (existing.isEmpty()) {
+      return userKeycloakService.createUser(realmResource, buildKeycloakUser(user, tenantId));
+    }
+    UserRepresentation account = existing.get(0);
+    boolean ours = account.getAttributes() != null
+        && account.getAttributes().getOrDefault("userId", List.of()).contains(user.getIdAsString());
+    if (!ours && !Boolean.TRUE.equals(account.isEmailVerified())) {
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already belongs to another login account");
+    }
+    return account.getId();
   }
 
   /**
@@ -449,11 +523,22 @@ public class UserServiceImpl implements UserService {
    */
   /** Every Customer account must carry the "CUSTOMER" role, regardless of what roleIds the caller passed. */
   private String customerRoleId() {
+    return customerRole().getId().toHexString();
+  }
+
+  private Role customerRole() {
     return roleRepository
         .findByCode("CUSTOMER")
-        .orElseThrow(() -> new IllegalStateException("Role not found: CUSTOMER"))
-        .getId()
-        .toHexString();
+        .orElseThrow(() -> new IllegalStateException("Role not found: CUSTOMER"));
+  }
+
+  private UserRole.EmbeddedRole embeddedRole(Role role) {
+    return UserRole.EmbeddedRole.builder()
+        .id(role.getId())
+        .code(role.getCode())
+        .name(role.getName())
+        .roleType(role.getRoleType())
+        .build();
   }
 
   private List<String> resolveRoles(ObjectId userId, ObjectId tenantId, List<String> roleIds) {
@@ -468,14 +553,7 @@ public class UserServiceImpl implements UserService {
           roleRepository
               .findById(new ObjectId(roleId))
               .orElseThrow(() -> new IllegalArgumentException("Role not found: " + roleId));
-      rolesById.put(
-          role.getId().toHexString(),
-          UserRole.EmbeddedRole.builder()
-              .id(role.getId())
-              .code(role.getCode())
-              .name(role.getName())
-              .roleType(role.getRoleType())
-              .build());
+      rolesById.put(role.getId().toHexString(), embeddedRole(role));
     }
     userRole.setRoles(new ArrayList<>(rolesById.values()));
     userRoleRepository.save(userRole);

@@ -25,6 +25,15 @@ class ProductProcessStoreTest {
         .costing(new ProductCostingRequest(new BigDecimal("50000"),new BigDecimal("10000"),null,null,null,new BigDecimal("20"),new BigDecimal("10")))
         .pricing(new ProductPricingRequest(new BigDecimal("90000"),null,"VND")).build();
   }
+  @Test void publicPicturePrefersApprovedAndNeverExposesDrafts() {
+    var shown=new ObjectId();var hidden=new ObjectId();
+    var versions=List.of(
+        ProductVersionEntity.builder().productId(shown).version(1).status(ProductStatusEnum.APPROVED).imageUrl("approved").build(),
+        ProductVersionEntity.builder().productId(shown).version(2).status(ProductStatusEnum.PENDING_REVIEW).imageUrl("pending").build(),
+        ProductVersionEntity.builder().productId(hidden).version(1).status(ProductStatusEnum.DRAFT).imageUrl("draft").build());
+    when(legacy.findByProductIdIn(any())).thenReturn(versions);
+    assertThat(store.publicImages(List.of(shown,hidden))).containsExactly(entry(shown,"approved"));
+  }
   @Test void savesSeparateTypedAttributesAndHydratesSameRevision() {
     ProductProcessEntity p=process();
     when(processes.save(any())).thenAnswer(i->{ProductProcessEntity value=i.getArgument(0);value.setRevision(0L);return value;});

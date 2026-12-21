@@ -9,4 +9,5 @@ public interface ProductProcessRepository extends MongoRepository<ProductProcess
   Optional<ProductProcessEntity> findByProductIdAndVersion(ObjectId productId,int version);
   List<ProductProcessEntity> findByProductIdOrderByVersionDesc(ObjectId productId);
   List<ProductProcessEntity> findByProductIdInAndVersion(Collection<ObjectId> productIds,int version);
+  List<ProductProcessEntity> findByProductIdIn(Collection<ObjectId> productIds);
 }

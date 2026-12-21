@@ -8,15 +8,13 @@ import static org.mockito.Mockito.*;
 import com.ecofood.app.notification.delivery.NotificationDelivery;
 import com.ecofood.app.notification.delivery.NotificationEmailSender;
 import com.ecofood.app.notification.entity.Notification;
-import com.ecofood.app.notification.entity.NotificationRule;
 import com.ecofood.app.notification.entity.SubmissionNotificationState;
 import com.ecofood.app.notification.exception.DeliveryFailure;
-import com.ecofood.app.notification.integration.InvoiceNotificationSource;
+import com.ecofood.app.notification.integration.NotificationEventSource;
+import com.ecofood.app.notification.service.ComplaintEmailRenderer;
 import com.ecofood.app.notification.service.NotificationProcessor;
 import com.ecofood.app.notification.service.NotificationRecipients;
-import com.ecofood.app.notification.service.NotificationTemplate;
 import com.ecofood.app.submission.entity.Submission;
-import com.ecofood.app.transaction.entity.Invoice;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.*;
@@ -31,58 +29,51 @@ class NotificationPipelineTest {
   NotificationProcessor processor;
   NotificationDelivery delivery;
   NotificationEmailSender sender;
+  ComplaintEmailRenderer emails;
   @BeforeEach void setup() throws Exception {
     db = new AtomicNotificationMongo(); recipients = mock(NotificationRecipients.class); sender = mock(NotificationEmailSender.class);
-    processor = new NotificationProcessor(db.mongo, List.of(new InvoiceNotificationSource(db.mongo)), recipients, new NotificationTemplate(), settings(), mock(com.ecofood.app.notification.service.ComplaintEmailRenderer.class));
-    delivery = new NotificationDelivery(db.mongo, sender, recipients, settings());
-    db.insert(event()); db.insert(invoice());
-    when(recipients.resolve(any(), any())).thenReturn(List.of(new NotificationRecipients.Recipient("customer@example.org", USER)));
+    emails = mock(ComplaintEmailRenderer.class);
+    var source = mock(NotificationEventSource.class);
+    when(source.event()).thenReturn("COMPLAINT_CREATED");
+    when(source.resolve(any())).thenReturn(new NotificationEventSource.Context(Map.of()));
+    processor = new NotificationProcessor(db.mongo, List.of(source), recipients, settings(), emails);
+    delivery = new NotificationDelivery(db.mongo, sender, mock(com.ecofood.app.notification.delivery.CustomerInvitationSender.class), recipients, settings());
+    db.insert(event());
+    when(recipients.resolve(any())).thenReturn(List.of(new NotificationRecipients.Recipient("customer@example.org", USER)));
     when(recipients.stillAllowed(any())).thenReturn(true);
+    when(emails.render(any(), any(), any())).thenReturn(new ComplaintEmailRenderer.Email("Subject", "Recorded"));
   }
-  @Test void enabledRuleCreatesOneNotificationThenEmailSentWithoutChangingInvoiceOrMetrics() {
-    db.insert(rule());
+  @Test void eventCreatesOneNotificationThenEmailSentWithoutChangingMetrics() {
     db.raw(Submission.class, "event").put("actualMetrics", new Document("state", "SUCCEEDED").append("projectionRevision", 7));
-    var before = new Document(db.raw(Invoice.class, "invoice"));
     processor.poll(); delivery.poll();
     assertEquals(1, db.rows(Notification.class).size());
     var row = db.find(new Query(), Notification.class).get(0);
-    assertEquals("SENT", row.getStatus()); assertNotNull(row.getSentAt()); assertEquals("Invoice invoice", row.getSubject()); assertEquals(2, row.getRuleRevision());
-    assertEquals(before, db.raw(Invoice.class, "invoice"));
+    assertEquals("SENT", row.getStatus()); assertNotNull(row.getSentAt()); assertEquals("Subject", row.getSubject());
+    assertEquals("SYSTEM_COMPLAINT_CREATED", row.getRuleId()); assertEquals(1, row.getRuleRevision());
+    assertEquals(NotificationProcessor.deliveryId("event", "SYSTEM_COMPLAINT_CREATED", "customer@example.org"), row.getId());
     assertEquals("SUCCEEDED", ((Document) db.raw(Submission.class, "event").get("actualMetrics")).getString("state"));
     verify(sender, times(1)).send(any());
   }
-  @Test void noRuleDoesNotSendAndLeavesTrace() {
-    processor.poll(); delivery.poll(); assertTrue(db.rows(Notification.class).isEmpty()); verifyNoInteractions(sender);
-    assertEquals("NO_RULE", AtomicNotificationMongo.get(db.raw(Submission.class, "event"), "notification.result"));
-  }
-  @Test void disabledRuleDoesNotSend() {
-    var rule = rule(); rule.setEnabled(false); db.insert(rule); processor.poll(); assertTrue(db.rows(Notification.class).isEmpty());
-  }
-  @Test void disabledWorkflowDoesNotCreateSecondSendingPath() {
-    db.insert(rule()); db.raw(Invoice.class, "invoice").put("postWorkflowResults", new Document());
-    processor.poll(); delivery.poll(); assertTrue(db.rows(Notification.class).isEmpty()); verifyNoInteractions(sender);
-    assertEquals("WORKFLOW_DISABLED", AtomicNotificationMongo.get(db.raw(Submission.class, "event"), "notification.result"));
-  }
   @Test void missingRecipientNeverFallsBackToSubmitter() {
-    db.insert(rule()); when(recipients.resolve(any(), any())).thenReturn(List.of()); processor.poll(); assertTrue(db.rows(Notification.class).isEmpty());
+    when(recipients.resolve(any())).thenReturn(List.of()); processor.poll(); delivery.poll();
+    assertTrue(db.rows(Notification.class).isEmpty()); verifyNoInteractions(sender);
     assertEquals("NO_VALID_RECIPIENT", AtomicNotificationMongo.get(db.raw(Submission.class, "event"), "notification.result"));
   }
   @Test void replayAfterDeliveryAndBeforeGenerationAckKeepsSentAndDoesNotSendAgain() {
-    db.insert(rule()); processor.poll(); delivery.poll();
+    processor.poll(); delivery.poll();
     Document state = (Document) db.raw(Submission.class, "event").get("notification");
     state.put("state", "RETRY"); state.put("nextAttemptAt", Date.from(Instant.now().minusSeconds(1)));
     processor.poll(); delivery.poll(); assertEquals(1, db.rows(Notification.class).size()); verify(sender, times(1)).send(any());
     assertEquals("DONE", state.getString("state"));
   }
-  @Test void frozenPlanSurvivesFailureBeforeInsertAndRuleEdits() {
-    db.insert(rule());
+  @Test void frozenPlanSurvivesFailureBeforeInsertAndLaterContentChanges() {
     doThrow(new DataAccessResourceFailureException("offline")).doAnswer(a -> db.insert(a.getArgument(0))).when(db.mongo).insert(any(Notification.class));
     processor.poll(); assertTrue(db.rows(Notification.class).isEmpty());
     assertNotNull(AtomicNotificationMongo.get(db.raw(Submission.class, "event"), "notification.plan"));
-    db.raw(NotificationRule.class, "rule").put("content", "Changed later");
+    when(emails.render(any(), any(), any())).thenReturn(new ComplaintEmailRenderer.Email("Subject", "Changed later"));
     ((Document) db.raw(Submission.class, "event").get("notification")).put("nextAttemptAt", Date.from(Instant.now().minusSeconds(1)));
     processor.poll();
-    assertEquals("Recorded invoice", db.find(new Query(), Notification.class).get(0).getContent());
+    assertEquals("Recorded", db.find(new Query(), Notification.class).get(0).getContent());
   }
   @Test void twoWorkersCannotClaimSameSubmissionOrNotification() throws Exception {
     ExecutorService pool = Executors.newFixedThreadPool(2);
@@ -97,7 +88,7 @@ class NotificationPipelineTest {
     } finally { pool.shutdownNow(); }
   }
   @Test void staleGenerationLeaseCannotFreezeOrCompleteWork() {
-    db.insert(rule()); var stale = processor.claim(Instant.now());
+    var stale = processor.claim(Instant.now());
     ((Document) db.raw(Submission.class, "event").get("notification")).put("leaseUntil", Date.from(Instant.now().minusSeconds(1)));
     var next = processor.claim(Instant.now()); processor.process(stale); assertTrue(db.rows(Notification.class).isEmpty());
     processor.process(next); assertEquals(1, db.rows(Notification.class).size());
@@ -112,7 +103,6 @@ class NotificationPipelineTest {
       db.raw(Notification.class, "delivery").put("nextAttemptAt", Date.from(Instant.now().minusSeconds(1)));
     }
     delivery.poll(); verify(sender, times(3)).send(any());
-    assertEquals(com.ecofood.core.enums.TransactionStatus.ACCEPTED, db.find(new Query(), Invoice.class).get(0).getStatus());
   }
   @Test void crashDuringSmtpRequiresExplicitRetryNeverAutomaticResend() {
     db.insert(NotificationFixtures.delivery()); var claimed = delivery.claim(Instant.now());
@@ -131,10 +121,6 @@ class NotificationPipelineTest {
   @Test void recipientRevocationFailsWithoutCallingProvider() {
     db.insert(NotificationFixtures.delivery()); when(recipients.stillAllowed(any())).thenReturn(false); delivery.poll();
     assertEquals("RECIPIENT_SCOPE_REVOKED", db.raw(Notification.class, "delivery").getString("lastError")); verifyNoInteractions(sender);
-  }
-  @Test void crossTenantInvoiceIsRejected() {
-    db.insert(rule()); db.raw(Invoice.class, "invoice").put("tenantId", OTHER); processor.poll();
-    assertTrue(db.rows(Notification.class).isEmpty()); assertEquals("RETRY", AtomicNotificationMongo.get(db.raw(Submission.class, "event"), "notification.state"));
   }
   @Test void sourceEnvelopeStillEqualsTask3AAfterAddingConsumerState() {
     var before = db.converter.read(Submission.class, db.raw(Submission.class, "event"));

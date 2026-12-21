@@ -41,7 +41,8 @@ class InvoiceSnapshotFactoryTest {
   private final PlanSaleAccess access = mock(PlanSaleAccess.class);
   private final CoreProductProcessClient productProcesses = mock(CoreProductProcessClient.class);
   private final MongoTemplate mongo = mock(MongoTemplate.class);
-  private final InvoiceSnapshotFactory factory = new InvoiceSnapshotFactory(access, productProcesses, mongo);
+  private final InvoiceSnapshotFactory factory = new InvoiceSnapshotFactory(access, productProcesses, mongo,
+      CurrencyFixtures.client("USD"));
   private PropositionEntity proposition;
   private PreparedSaleTransaction prepared;
 
@@ -128,17 +129,17 @@ class InvoiceSnapshotFactoryTest {
   }
 
   @Test
-  void recordsMissingOrMismatchedCostWithoutSubstitutingZeroOrDoingCurrencyConversion() {
+  void recordsMissingCostWithoutSubstitutingZeroAndConvertsCostToTheInvoiceCurrency() {
     when(productProcesses.get(PLAN)).thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "missing"));
     var missing = factory.capture(TENANT, prepared, Instant.now());
     assertNull(missing.costing());
     assertTrue(missing.missingData().contains("PRODUCT_PROCESS_MISSING"));
     doReturn(process("USD")).when(productProcesses).get(PLAN);
-    var mismatch = factory.capture(TENANT, prepared, Instant.now());
-    assertEquals("USD", mismatch.costing().currency());
-    assertEquals("VND", mismatch.currency());
-    assertTrue(mismatch.missingData().contains("COSTING_CURRENCY_MISMATCH"));
-    assertNull(mismatch.profit());
+    var converted = factory.capture(TENANT, prepared, Instant.now());
+    assertEquals("VND", converted.costing().currency());
+    assertEquals("VND", converted.currency());
+    assertEquals(0, converted.costing().ingredientCost().compareTo(bd("1000000"))); // 40 USD
+    assertFalse(converted.missingData().contains("COSTING_CURRENCY_MISMATCH"));
   }
 
   @Test

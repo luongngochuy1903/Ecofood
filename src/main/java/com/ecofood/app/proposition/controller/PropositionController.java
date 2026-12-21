@@ -40,13 +40,6 @@ public class PropositionController {
         return query.currencySettings();
     }
 
-    @Audited(AuditAction.UPDATE)
-    @PutMapping("/settings")
-    public PropositionCurrencySettingsResponse settings(
-            @Valid @RequestBody PropositionCurrencySettingsRequest r) {
-        return service.updateCurrencySettings(r);
-    }
-
     @GetMapping("/{id}")
     public PropositionResponse get(@PathVariable String id) {
         return query.getById(id);

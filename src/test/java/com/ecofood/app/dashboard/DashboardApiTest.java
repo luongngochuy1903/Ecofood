@@ -97,8 +97,7 @@ class DashboardApiTest {
     var service = mock(DashboardServiceImpl.class);
     var mvc = MockMvcBuilders.standaloneSetup(new DashboardController(service,mock(DashboardAccess.class),mock(CoreDashboardInvoiceClient.class)))
         .setControllerAdvice(new DashboardApiErrors()).build();
-    mvc.perform(get("/api/v1/dashboard/summary")).andExpect(status().isBadRequest());
-    mvc.perform(get("/api/v1/dashboard/summary").param("currency","USD").param("period","INVALID")).andExpect(status().isBadRequest());
+    mvc.perform(get("/api/v1/dashboard/summary").param("period","INVALID")).andExpect(status().isBadRequest());
     verifyNoInteractions(service);
   }
 }

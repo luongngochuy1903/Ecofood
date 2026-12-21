@@ -1,6 +1,7 @@
 package com.ecofood.app.product.service;
 import com.ecofood.app.product.entity.*;
 import com.ecofood.app.product.repository.*;
+import com.ecofood.core.enums.ProductStatusEnum;
 import java.util.*;
 import lombok.RequiredArgsConstructor;
 import org.bson.types.ObjectId;
@@ -42,6 +43,36 @@ public class ProductProcessStore {
     legacyVersions.findByProductIdOrderByVersionDesc(id).forEach(v -> result.put(v.getVersion(),legacy(v)));
     processes.findByProductIdOrderByVersionDesc(id).forEach(p -> result.put(p.getVersion(),hydrate(p)));
     return List.copyOf(result.values());
+  }
+  /**
+   * Picture of each Product in a fixed number of queries: only the definition attribute is read, not the whole
+   * process. The approved version wins, else the newest submitted one; draft and rejected pictures stay private.
+   */
+  public Map<ObjectId,String> publicImages(Collection<ObjectId> ids) {
+    if(ids.isEmpty())return Map.of();
+    List<ProductProcessEntity> current=processes.findByProductIdIn(ids);
+    Map<ObjectId,String> attributeImages=new HashMap<>();
+    List<ObjectId> attributeIds=current.stream().filter(p -> p.getDefinition()!=null)
+        .flatMap(p -> p.getDefinition().processElementAttribute().stream()).toList();
+    for(ProductDefinitionAttribute d:definitions.findAllById(attributeIds))
+      if(d.getImagesURL()!=null)attributeImages.put(d.getProductProcessId(),d.getImagesURL());
+    record Picture(ObjectId productId,int version,ProductStatusEnum status,String url) {}
+    List<Picture> pictures=new ArrayList<>();
+    Set<String> currentVersions=new HashSet<>();
+    for(ProductProcessEntity p:current) {
+      currentVersions.add(p.getProductId()+":"+p.getVersion());
+      pictures.add(new Picture(p.getProductId(),p.getVersion(),p.getStatus(),attributeImages.get(p.getId())));
+    }
+    for(ProductVersionEntity v:legacyVersions.findByProductIdIn(ids))
+      if(!currentVersions.contains(v.getProductId()+":"+v.getVersion()))
+        pictures.add(new Picture(v.getProductId(),v.getVersion(),v.getStatus(),v.getImageUrl()));
+    Map<ObjectId,String> result=new HashMap<>();
+    pictures.stream()
+        .filter(x -> x.status()!=ProductStatusEnum.DRAFT && x.status()!=ProductStatusEnum.REJECTED)
+        .filter(x -> x.url()!=null && !x.url().isBlank())
+        .sorted(Comparator.comparing((Picture x) -> x.status()!=ProductStatusEnum.APPROVED).thenComparing(x -> -x.version()))
+        .forEach(x -> result.putIfAbsent(x.productId(),x.url()));
+    return result;
   }
   public ProductProcessEntity save(ProductProcessEntity p) {
     if(p.getId()==null)p.setId(new ObjectId());

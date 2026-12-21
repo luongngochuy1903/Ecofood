@@ -31,7 +31,8 @@ class BatchSalePlanResolverTest {
   private final CoreProductProcessClient productProcesses = mock(CoreProductProcessClient.class);
   private final CustomerIdentity identity = mock(CustomerIdentity.class);
   private final BatchSalePlanResolver resolver =
-      new BatchSalePlanResolver(repository, access, snapshots, productProcesses, identity);
+      new BatchSalePlanResolver(repository, access, snapshots, productProcesses,
+          CurrencyFixtures.client("VND"));
 
   private PlanSaleOrchestrator row(SaleConfigurationField... additionalInfoFields) {
     var row = new PlanSaleOrchestrator();
@@ -87,6 +88,21 @@ class BatchSalePlanResolverTest {
     assertEquals("VND", captured.getValue().transaction().currency());
     assertNull(captured.getValue().transaction().transactionTime());
     verify(access).active(scope);
+  }
+
+  @Test
+  void planPriceInAnotherCurrencyIsConvertedToTheSellingTenants() {
+    var scope = stubScope();
+    when(access.currency(scope)).thenReturn("USD");
+    when(access.sellingPrice(scope)).thenReturn(BigDecimal.TEN);
+    stubPlanName("Plan name");
+    when(snapshots.capture(eq("tenant"), any(), any())).thenReturn(mock(InvoiceSnapshot.class));
+    var item = new Item("plan", BigDecimal.ONE, null, null);
+    assertEquals(new BigDecimal("250000"), resolver.resolve("tenant", "seller", 0, item, Instant.now()).unitPrice());
+    when(access.currency(scope)).thenReturn("KRW");
+    var failure = assertThrows(com.ecofood.app.config.BadRequestException.class,
+        () -> resolver.resolve("tenant", "seller", 0, item, Instant.now()));
+    assertTrue(failure.getMessage().contains("No exchange rate from KRW to VND"));
   }
 
   @Test
@@ -179,54 +195,13 @@ class BatchSalePlanResolverTest {
   }
 
   @Test
-  void matchCustomerIsEmptyWhenCreateCustomerIsDisabled() {
+  void createsCustomerFollowsTheOrchestratorsFlag() {
     var row = row();
-    row.setCreateCustomer(false);
     when(repository.findById("orch")).thenReturn(Optional.of(row));
-    assertEquals(Optional.empty(), resolver.matchCustomer("orch", Map.of("email", "a@b.com")));
-    verifyNoInteractions(identity);
-  }
-
-  @Test
-  void matchCustomerIsEmptyWhenEmailIsMissingOrBlank() {
-    var row = row();
+    assertFalse(resolver.createsCustomer("orch"));
     row.setCreateCustomer(true);
-    when(repository.findById("orch")).thenReturn(Optional.of(row));
-    assertEquals(Optional.empty(), resolver.matchCustomer("orch", Map.of()));
-    assertEquals(Optional.empty(), resolver.matchCustomer("orch", null));
-    assertEquals(Optional.empty(), resolver.matchCustomer("orch", Map.of("email", "  ")));
-    verifyNoInteractions(identity);
-  }
-
-  @Test
-  void matchCustomerDelegatesToCustomerIdentityWhenCreateCustomerIsEnabled() {
-    var row = row();
-    row.setCreateCustomer(true);
-    when(repository.findById("orch")).thenReturn(Optional.of(row));
-    when(identity.matchByEmail("a@b.com")).thenReturn(Optional.of("customer-1"));
-    assertEquals(Optional.of("customer-1"),
-        resolver.matchCustomer("orch", Map.of("email", "a@b.com", "firstName", "Jane", "lastName", "Doe")));
-    verify(identity).syncProfileFromInvoiceHolder("customer-1", "Jane", "Doe");
-  }
-
-  @Test
-  void matchCustomerSyncsNullNamesWhenInvoiceHolderOmitsThem() {
-    var row = row();
-    row.setCreateCustomer(true);
-    when(repository.findById("orch")).thenReturn(Optional.of(row));
-    when(identity.matchByEmail("a@b.com")).thenReturn(Optional.of("customer-1"));
-    resolver.matchCustomer("orch", Map.of("email", "a@b.com"));
-    verify(identity).syncProfileFromInvoiceHolder("customer-1", null, null);
-  }
-
-  @Test
-  void matchCustomerNeverSyncsWhenThereIsNoMatch() {
-    var row = row();
-    row.setCreateCustomer(true);
-    when(repository.findById("orch")).thenReturn(Optional.of(row));
-    when(identity.matchByEmail("a@b.com")).thenReturn(Optional.empty());
-    resolver.matchCustomer("orch", Map.of("email", "a@b.com", "firstName", "Jane"));
-    verify(identity, never()).syncProfileFromInvoiceHolder(any(), any(), any());
+    assertTrue(resolver.createsCustomer("orch"));
+    assertFalse(resolver.createsCustomer("missing"));
   }
 
   @Test
@@ -260,7 +235,8 @@ class BatchSalePlanResolverTest {
     when(repository.findByPlanIdsContaining("plan")).thenReturn(List.of(foreign));
     assertThrows(BadRequestException.class, () -> resolver.resolve("tenant", "seller", 0,
         new Item("plan", 2, BigDecimal.TEN), Instant.now()));
-    verifyNoInteractions(snapshots, productProcesses);
+    verifyNoInteractions(snapshots, productProcesses,
+          CurrencyFixtures.client("VND"));
     verify(access, never()).active(any());
   }
 

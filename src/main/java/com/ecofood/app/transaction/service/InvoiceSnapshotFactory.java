@@ -1,5 +1,9 @@
 package com.ecofood.app.transaction.service;
 
+import java.math.BigDecimal;
+import com.ecofood.app.config.BadRequestException;
+import com.ecofood.core.client.CoreCurrencyClient;
+import java.util.function.UnaryOperator;
 import com.ecofood.app.config.ForbiddenException;
 import com.ecofood.app.orchestrator.security.PlanSaleAccess;
 import com.ecofood.app.proposition.entity.Plan;
@@ -35,6 +39,7 @@ public class InvoiceSnapshotFactory {
   private final PlanSaleAccess access;
   private final CoreProductProcessClient productProcesses;
   private final MongoTemplate mongo;
+  private final CoreCurrencyClient currencies;
 
   public InvoiceSnapshot capture(String tenant, PreparedSaleTransaction prepared, Instant receivedAt) {
     var binding = prepared.binding();
@@ -47,7 +52,7 @@ public class InvoiceSnapshotFactory {
     var missing = new ArrayList<String>();
     missing.add("NET_REVENUE_UNVERIFIED");
     var source = planProcess(plan, missing);
-    var cost = costing(source, missing);
+    var cost = converted(costing(source, missing), prepared.transaction().currency());
     validateCosting(source, cost, prepared.transaction().currency(), missing);
     var definition = proposition.getDefinition();
     if (definition.enterpriseProfitShare() == null || definition.platformProfitShare() == null
@@ -109,6 +114,19 @@ public class InvoiceSnapshotFactory {
       return null;
     }
     return source.costing().processElementAttribute().get(0);
+  }
+
+  /** Restates the Plan's costs in the invoice currency so revenue and cost can be subtracted. */
+  private ProductCostingAttributeResponse converted(ProductCostingAttributeResponse cost, String currency) {
+    if (cost == null || cost.currency() == null || cost.currency().equals(currency)) return cost;
+    var rates = currencies.rates();
+    UnaryOperator<BigDecimal> to = amount -> amount == null ? null
+        : rates.convert(amount, cost.currency(), currency).orElseThrow(() -> new BadRequestException(
+            "No exchange rate from " + cost.currency() + " to " + currency));
+    return new ProductCostingAttributeResponse(cost.id(), cost.productProcessId(), cost.processRevision(),
+        to.apply(cost.ingredientCost()), to.apply(cost.packagingCost()), to.apply(cost.laborCost()),
+        to.apply(cost.operationCost()), to.apply(cost.marketingFee()), cost.targetMargin(), cost.tax(),
+        to.apply(cost.totalCost()), to.apply(cost.basePrice()), to.apply(cost.sellingPrice()), currency, cost.note());
   }
 
   private void validateCosting(ProductProcessResponse source,

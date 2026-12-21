@@ -2,11 +2,14 @@ package com.ecofood.app.transaction.service;
 
 import static com.ecofood.app.transaction.dto.BatchTransactionDtos.*;
 import com.ecofood.app.config.*;
+import com.ecofood.app.notification.config.NotificationSettings;
 import com.ecofood.app.metrics.service.MongoMetricsTransactions;
 import com.ecofood.app.orchestrator.service.BatchSalePlanResolver;
 import com.ecofood.app.notification.service.SaleConfirmationHandoff;
 import com.ecofood.app.submission.entity.InvoiceBatchSubmission;
 import com.ecofood.app.transaction.entity.*;
+import com.ecofood.core.client.CoreCustomerIdentityClient;
+import com.ecofood.core.dto.CustomerIdentityDtos;
 import com.ecofood.core.enums.TransactionStatus;
 import com.ecofood.app.proposition.service.PropositionSalesMetrics;
 import jakarta.validation.Validator;
@@ -31,6 +34,7 @@ public class BatchTransactionService {
   private final SaleConfirmationHandoff confirmations;
   private final PropositionSalesMetrics metrics;
   private final Validator validator;
+  private final CoreCustomerIdentityClient customers;
 
   public Response submit(String tenant, String subject, Request request) {
     validateRequest(tenant, subject, request);
@@ -91,7 +95,7 @@ public class BatchTransactionService {
   private PreparedReceipt prepareReceipt(MongoOperations ops, String tenant, String subject,
       Receipt receipt, String submissionId, Instant now) {
     try {
-      var invoice = prepare(tenant, subject, receipt, now);
+      var invoice = prepare(ops, tenant, subject, receipt, now);
       invoice.setSubmissionId(submissionId);
       return new PreparedReceipt(invoice, new ReceiptResult(receipt.items(), "ACCEPTED", null));
     } catch (BadRequestException invalid) {
@@ -114,7 +118,7 @@ public class BatchTransactionService {
     return new PreparedReceipt(null, new ReceiptResult(receipt.items(), "REJECTED", error));
   }
 
-  private Invoice prepare(String tenant, String subject, Receipt receipt, Instant now) {
+  private Invoice prepare(MongoOperations ops, String tenant, String subject, Receipt receipt, Instant now) {
     var resolved = resolveLines(tenant, subject, receipt, now);
     var lines = resolved.lines();
     var invoice = new Invoice();
@@ -138,18 +142,18 @@ public class BatchTransactionService {
     // where they're actually kept rather than discarded after validation.
     invoice.setOrchestratorPayload(receipt.invoiceHolder());
     invoice.setPostWorkflowResults(Map.of());
-    // Best-effort auto-link, only when some distinct Orchestrator this
-    // Receipt touched has createCustomer enabled and the submitted
-    // email matched exactly one Customer — see
-    // BatchSalePlanResolver.matchCustomer. userId stays null: no Customer is
-    // actually logged in at submit time, only customerId is known.
-    if (resolved.customerId() != null) {
-      invoice.setInvoiceHolder(new Invoice.InvoiceHolder(resolved.customerId(), null));
+    // Last step, after every validation: a rejected Receipt never creates or renames a Customer. userId stays
+    // null because no Customer is logged in at submit time.
+    if (resolved.customerEmail() != null) {
+      var holder = receipt.invoiceHolder();
+      String customerId = customers.findOrCreate(ops, new CustomerIdentityDtos.Buyer(tenant, resolved.customerEmail(),
+          text(holder.get("firstName")), text(holder.get("lastName"))));
+      invoice.setInvoiceHolder(new Invoice.InvoiceHolder(customerId, null));
     }
     return invoice;
   }
 
-  private record ResolvedLines(List<InvoicePlanLine> lines, String customerId) {}
+  private record ResolvedLines(List<InvoicePlanLine> lines, String customerEmail) {}
 
   private ResolvedLines resolveLines(String tenant, String subject, Receipt receipt, Instant now) {
     var lines = new ArrayList<InvoicePlanLine>();
@@ -166,12 +170,24 @@ public class BatchTransactionService {
     }
     // invoiceHolder is carried once per Receipt, not per item — validated
     // once per distinct Orchestrator the Receipt's own items resolved to.
-    String customerId = null;
+    boolean createCustomer = false;
     for (var orchestratorId : lines.stream().map(InvoicePlanLine::orchestratorId).distinct().toList()) {
       plans.requireInvoiceHolder(orchestratorId, receipt.invoiceHolder());
-      if (customerId == null) customerId = plans.matchCustomer(orchestratorId, receipt.invoiceHolder()).orElse(null);
+      createCustomer |= plans.createsCustomer(orchestratorId);
     }
-    return new ResolvedLines(lines, customerId);
+    return new ResolvedLines(lines, createCustomer ? customerEmail(receipt.invoiceHolder()) : null);
+  }
+
+  private String customerEmail(Map<String, Object> invoiceHolder) {
+    String email = invoiceHolder == null ? null : text(invoiceHolder.get("email"));
+    if (email == null || !NotificationSettings.validEmail(email.trim())) {
+      throw new BadRequestException("A valid invoiceHolder email is required");
+    }
+    return email.trim();
+  }
+
+  private static String text(Object value) {
+    return value instanceof String s ? s : null;
   }
 
   private Receipt canonical(Receipt receipt) {

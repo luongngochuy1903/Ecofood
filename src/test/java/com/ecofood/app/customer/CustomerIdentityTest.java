@@ -10,7 +10,9 @@ import com.ecofood.app.customer.config.CustomerSettings;
 import com.ecofood.app.customer.entity.CustomerUser;
 import com.ecofood.app.customer.security.CustomerIdentity;
 import com.ecofood.app.userACL.entity.UserCategory;
+import com.ecofood.core.client.CoreCustomerInvitationClient;
 import com.ecofood.core.client.CoreTenantQueryClient;
+import com.ecofood.core.client.CoreUserClient;
 import com.ecofood.core.dto.*;
 import com.ecofood.core.dto.CustomerIdentityDtos;
 import com.ecofood.core.dto.PropositionTenantReference;
@@ -30,7 +32,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 class CustomerIdentityTest {
   MongoTemplate mongo = mock(MongoTemplate.class); CoreTenantQueryClient tenants = mock(CoreTenantQueryClient.class); KeycloakTokenVerifier verifier = mock(KeycloakTokenVerifier.class);
-  CustomerIdentity service = new CustomerIdentity(mongo, tenants, verifier, settings());
+  CustomerIdentity service = new CustomerIdentity(mongo, tenants, verifier, settings(), mock(CoreUserClient.class), mock(CoreCustomerInvitationClient.class));
   JWTClaimsSet claims(boolean verified, String subject) { return new JWTClaimsSet.Builder().issuer("https://idp.example/realms/customer").subject(subject).claim("email", user(A).getEmail()).claim("email_verified", verified).claim("azp", "customer-public").claim("preferred_username", "customer-a").build(); }
   @BeforeEach void setup() throws Exception {
     when(tenants.propositionReference(TENANT)).thenReturn(new PropositionTenantReference(TENANT, "Test", null, PartnerTypeEnum.BRAND, TenantTypeEnum.STANDALONE, List.of(TENANT), List.of(), false));
@@ -74,7 +76,7 @@ class CustomerIdentityTest {
     assertNull(service.guardExchange(claims(true, "staff-subject")));
   }
   @Test void signupPolicyIsExplicitAndNoEmailIndexIsCreatedWhenDisabled() {
-    var disabled = new CustomerIdentity(mongo, tenants, verifier, new CustomerSettings("", "", "", ""));
+    var disabled = new CustomerIdentity(mongo, tenants, verifier, new CustomerSettings("", "", "", ""), mock(CoreUserClient.class), mock(CoreCustomerInvitationClient.class));
     var bootstrap5 = new CustomerIdentityDtos.Bootstrap("kc-token", TENANT, true);
     assertThrows(ResponseStatusException.class, () -> disabled.bootstrap(bootstrap5)); verify(mongo, never()).insert(any());
   }
@@ -96,24 +98,5 @@ class CustomerIdentityTest {
     var pool = Executors.newFixedThreadPool(2);
     try { Callable<String> signup = () -> service.bootstrap(new CustomerIdentityDtos.Bootstrap("kc-token", TENANT, true)); var first = pool.submit(signup); var second = pool.submit(signup); assertEquals(first.get(), second.get()); assertEquals(1, records.size()); }
     finally { pool.shutdownNow(); }
-  }
-  @Test void syncProfileFromInvoiceHolderSetsOnlyTheNonBlankNameFields() {
-    service.syncProfileFromInvoiceHolder(A, "Jane", "Doe");
-    var update = org.mockito.ArgumentCaptor.forClass(Update.class);
-    verify(mongo).updateFirst(any(Query.class), update.capture(), eq(com.ecofood.app.userACL.entity.UserEntity.class));
-    assertEquals("Jane", update.getValue().getUpdateObject().get("$set", org.bson.Document.class).get("firstName"));
-    assertEquals("Doe", update.getValue().getUpdateObject().get("$set", org.bson.Document.class).get("lastName"));
-  }
-  @Test void syncProfileFromInvoiceHolderOnlySetsFirstNameWhenLastNameIsBlank() {
-    service.syncProfileFromInvoiceHolder(A, "Jane", " ");
-    var update = org.mockito.ArgumentCaptor.forClass(Update.class);
-    verify(mongo).updateFirst(any(Query.class), update.capture(), eq(com.ecofood.app.userACL.entity.UserEntity.class));
-    var set = update.getValue().getUpdateObject().get("$set", org.bson.Document.class);
-    assertEquals("Jane", set.get("firstName"));
-    assertFalse(set.containsKey("lastName"));
-  }
-  @Test void syncProfileFromInvoiceHolderIsANoOpWhenBothNamesAreBlank() {
-    service.syncProfileFromInvoiceHolder(A, null, " ");
-    verify(mongo, never()).updateFirst(any(Query.class), any(Update.class), eq(com.ecofood.app.userACL.entity.UserEntity.class));
   }
 }
