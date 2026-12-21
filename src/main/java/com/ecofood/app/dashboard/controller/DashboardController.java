@@ -75,6 +75,12 @@ public class DashboardController {
       @RequestParam(required = false) List<String> tenantIds) {
     rejectPlan(planId); return service.trends(selection(tenantId, propositionId, currency, year, period, new PeriodInput(month, quarter), propositionTotal, tenantIds));
   }
+  @GetMapping("/insights") public Insights insights(@RequestParam(required = false) String tenantId,
+      @RequestParam(required = false) String propositionId, @RequestParam(required = false) String currency,
+      @RequestParam(required = false) Integer year, @RequestParam(defaultValue = "QUARTERLY") DashboardPeriodEnum period,
+      @RequestParam(required = false) Integer quarter, @RequestParam(required = false) List<String> tenantIds) {
+    return service.insights(selection(tenantId, propositionId, currency, year, period, new PeriodInput(null, quarter), false, tenantIds));
+  }
   @GetMapping("/comparison") public Comparison comparison(@RequestParam(required = false) String tenantId,
       @RequestParam(required = false) String propositionId, @RequestParam(required = false) String currency,
       @RequestParam(required = false) Integer year, @RequestParam(defaultValue = "QUARTERLY") DashboardPeriodEnum period,

@@ -4,9 +4,12 @@ import com.ecofood.app.product.repository.*;
 import com.ecofood.core.dto.*;
 import com.ecofood.core.enums.*;
 import com.ecofood.core.service.ProductQueryService;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.bson.types.ObjectId;
 import org.springframework.data.domain.*;
@@ -86,6 +89,12 @@ public class ProductQueryServiceImpl implements ProductQueryService {
         .flatMap(p -> versions.findByProductIdAndVersion(p.getId(), versionNo))
         .map(v -> v.getStatus() == ProductStatusEnum.APPROVED)
         .orElse(false);
+  }
+  @Override public Map<String, String> imageUrls(Collection<String> productIds) {
+    var ids = productIds.stream().filter(id -> id != null && ObjectId.isValid(id)).map(ObjectId::new).toList();
+    var images = new HashMap<String, String>();
+    versions.publicImages(ids).forEach((id, url) -> images.put(id.toHexString(), productProcessMapper.imageUrl(url)));
+    return images;
   }
   private ProductEntity findOwned(String id) {
     var actor = authorization.currentRead();

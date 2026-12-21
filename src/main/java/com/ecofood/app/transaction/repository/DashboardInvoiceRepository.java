@@ -14,6 +14,14 @@ import org.springframework.stereotype.Repository;
 public class DashboardInvoiceRepository {
   private final MongoTemplate mongo;
 
+  public List<Invoice> findAccepted(Set<String> tenants, java.time.Instant from, java.time.Instant to) {
+    if (tenants.isEmpty()) return List.of();
+    var query = Query.query(Criteria.where("tenantId").in(tenants).and("status").is(com.ecofood.core.enums.TransactionStatus.ACCEPTED)
+        .and("receivedAt").gte(from).lt(to));
+    query.fields().include("tenantId", "receivedAt", "currency", "totalAmount", "snapshot", "planLines");
+    return mongo.find(query, Invoice.class);
+  }
+
   public Page<Invoice> find(Map<String, Set<String>> scopes, Pageable page) {
     List<Criteria> allowed = new ArrayList<>();
     scopes.forEach((tenant, ids) -> {
