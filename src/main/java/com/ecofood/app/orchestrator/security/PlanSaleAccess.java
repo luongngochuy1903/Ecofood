@@ -65,10 +65,8 @@ public class PlanSaleAccess {
     String tenantId = actor.tenant().id();
     // A Tenant declared as a distribution partner on the Proposition itself
     // (definition.distributionPartnerIds) gets every Plan in it, not only
-    // ones that separately list it in their own tenantIds — the Proposition-
-    // level partner declaration is the real, sufficient authorization now
-    // (see PlanSaleAccess.require(), which enforces the same rule at the
-    // real submit-transaction sale-eligibility check).
+    // ones that separately list it in their own tenantIds. Selling is
+    // narrower: require() only accepts Sub-Tenants assigned to the Plan.
     boolean partnerOnProposition =
         p.getDefinition() != null
             && p.getDefinition().distributionPartnerIds() != null
@@ -133,17 +131,17 @@ public class PlanSaleAccess {
     if (p.getDefinition() == null
         || p.getDefinition().distributionPartnerIds() == null
         || !p.getDefinition().distributionPartnerIds().contains(tenantId)) throw missing();
-    // Being a declared distribution partner on the Proposition itself is
-    // sufficient to sell any of its Plans now — Plan.tenantIds is no longer
-    // a required, additional per-Plan restriction on top of that (checked
-    // above); it's already implied by distributionPartnerIds membership.
+    // Only the Sub-Tenants assigned to the Plan itself (Plan.tenantIds) may
+    // sell it; being a distribution partner of the Proposition is not enough.
     String canonicalPlanId = new ObjectId(planId).toHexString();
     var plan =
         p.getPlans().stream()
             .filter(v -> canonicalPlanId.equals(v.getIdAsString()))
             .filter(
                 v ->
-                    !Boolean.TRUE.equals(v.getDeleted()))
+                    !Boolean.TRUE.equals(v.getDeleted())
+                        && v.getTenantIds() != null
+                        && v.getTenantIds().contains(tenantId))
             .findFirst()
             .orElseThrow(PlanSaleAccess::missing);
     return new Scope(tenantId, null, p, plan);
